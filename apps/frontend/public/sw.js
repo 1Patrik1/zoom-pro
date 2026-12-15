@@ -1,10 +1,16 @@
 // Zoom Pro PWA service worker
-const CACHE = 'zoom-pro-v2-react-runtime';
+const CACHE = 'zoom-pro-v2.3-unified';
 const ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest'
 ];
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

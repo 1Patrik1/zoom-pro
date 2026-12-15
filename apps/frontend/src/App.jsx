@@ -33,6 +33,7 @@ import { stopAlarm } from './utils/alerts.js';
 import { useSync } from './hooks/useSync.js';
 import { NAV_ITEMS } from './config/nav.config.js';
 import { getVisibleNav } from './utils/permissions.js';
+import { UpdateNotification } from './components/UpdateNotification.jsx';
 
 export default function App() {
   const auth = useAuth();
@@ -184,6 +185,7 @@ export default function App() {
       }}
     >
       {renderTab()}
+      <UpdateNotification />
     </AppShell>
   );
 }

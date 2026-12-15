@@ -37,6 +37,22 @@ try {
   }
   console.log(`✅ Záloha úspěšně vytvořena: ${file}`);
   console.log('   Obnova: node scripts/restore-db.mjs ' + file);
+
+  // Automatická rotace záloh: uchovává posledních 14 .dump souborů
+  try {
+    const fs = await import('node:fs/promises');
+    const all = await fs.readdir(dir);
+    const dumps = all
+      .filter((f) => f.startsWith('zoom-pro-') && f.endsWith('.dump'))
+      .sort();
+    if (dumps.length > 14) {
+      const toRemove = dumps.slice(0, dumps.length - 14);
+      for (const oldFile of toRemove) {
+        await fs.unlink(join(dir, oldFile));
+        console.log(`   Rotace: odstraněna starší záloha ${oldFile}`);
+      }
+    }
+  } catch {}
 } catch (e) {
   console.error('❌ Záloha selhala:', e.message);
   process.exit(1);
