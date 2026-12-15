@@ -2,20 +2,31 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const frontendRoot = fileURLToPath(new URL('.', import.meta.url));
+
+function resolvePackage(pkgSubpath) {
+  const local = path.join(frontendRoot, 'node_modules', pkgSubpath);
+  if (fs.existsSync(local)) return local;
+  const rootDir = path.resolve(frontendRoot, '../..');
+  const hoisted = path.join(rootDir, 'node_modules', pkgSubpath);
+  if (fs.existsSync(hoisted)) return hoisted;
+  return local;
+}
 
 export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: [
-      { find: /^react$/, replacement: `${frontendRoot}node_modules/react/index.js` },
-      { find: /^react\/jsx-runtime$/, replacement: `${frontendRoot}node_modules/react/jsx-runtime.js` },
-      { find: /^react\/jsx-dev-runtime$/, replacement: `${frontendRoot}node_modules/react/jsx-dev-runtime.js` },
-      { find: /^react-dom$/, replacement: `${frontendRoot}node_modules/react-dom/index.js` },
-      { find: /^react-dom\/client$/, replacement: `${frontendRoot}node_modules/react-dom/client.js` },
-      { find: /^three$/, replacement: `${frontendRoot}node_modules/three/build/three.module.js` },
-      { find: /^lucide-react$/, replacement: `${frontendRoot}node_modules/lucide-react/dist/esm/lucide-react.mjs` },
+      { find: /^react$/, replacement: resolvePackage('react/index.js') },
+      { find: /^react\/jsx-runtime$/, replacement: resolvePackage('react/jsx-runtime.js') },
+      { find: /^react\/jsx-dev-runtime$/, replacement: resolvePackage('react/jsx-dev-runtime.js') },
+      { find: /^react-dom$/, replacement: resolvePackage('react-dom/index.js') },
+      { find: /^react-dom\/client$/, replacement: resolvePackage('react-dom/client.js') },
+      { find: /^three$/, replacement: resolvePackage('three/build/three.module.js') },
+      { find: /^lucide-react$/, replacement: resolvePackage('lucide-react/dist/esm/lucide-react.mjs') },
       { find: '@zoom-pro-root/Vzt3DViewer', replacement: fileURLToPath(new URL('../../src/components/Vzt3DViewer.tsx', import.meta.url)) },
       { find: '@zoom-pro-root/Collision3DViewer', replacement: fileURLToPath(new URL('../../src/components/Collision3DViewer.tsx', import.meta.url)) },
     ],

@@ -80,7 +80,8 @@ if (!inj) pass.push('Všechny SQL dotazy jsou parametrizované ($1, $2, …)');
 
 // 6) npm audit
 try {
-  const audit = execSync('npm audit --json 2>/dev/null || echo "{}"', { cwd: root, encoding: 'utf8' });
+  const devNull = process.platform === 'win32' ? '2>nul' : '2>/dev/null';
+  const audit = execSync(`npm audit --json ${devNull} || echo "{}"`, { cwd: root, encoding: 'utf8', shell: true });
   const data = JSON.parse(audit);
   const v = data?.metadata?.vulnerabilities;
   if (v) {

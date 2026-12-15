@@ -85,6 +85,7 @@ services:
         condition: service_healthy
 
   cloudflared:
+    profiles: ["self-hosted"]
     image: cloudflare/cloudflared:latest
     container_name: zoom-pro-tunnel
     restart: unless-stopped
@@ -98,6 +99,7 @@ services:
         condition: service_healthy
 
   tunnel-origin:
+    profiles: ["self-hosted"]
     image: alpine/socat:latest
     container_name: zoom-pro-tunnel-origin-web
     entrypoint: ["/bin/sh", "-c"]
