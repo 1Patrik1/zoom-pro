@@ -7,6 +7,12 @@ RUN npm ci --no-audit --no-fund
 
 FROM workspace-deps AS frontend-builder
 COPY apps/frontend ./apps/frontend
+COPY packages/engineering-core ./packages/engineering-core
+COPY shared ./shared
+# Shared root viewers are imported by the frontend and must resolve React from its workspace alias.
+COPY src/components/Vzt3DViewer.tsx ./src/components/Vzt3DViewer.tsx
+COPY src/components/Collision3DViewer.tsx ./src/components/Collision3DViewer.tsx
+COPY src/types.ts ./src/types.ts
 WORKDIR /workspace/apps/frontend
 RUN npm run build
 
@@ -19,6 +25,7 @@ RUN npm ci --omit=dev --workspace=apps/backend --no-audit --no-fund
 
 FROM backend-deps AS backend
 COPY apps/backend ./apps/backend
+COPY packages/engineering-core ./packages/engineering-core
 WORKDIR /workspace/apps/backend
 EXPOSE 5000
 CMD ["node", "src/server.js"]

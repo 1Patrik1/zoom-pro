@@ -3,7 +3,9 @@ credentials-file: C:\Users\TVE_WINDOWS_JMENO\.cloudflared\TUNNEL_UUID_SEM.json
 
 ingress:
   - hostname: zoom-pro.app
-    service: http://localhost:8080
+    service: http://127.0.0.1:80
   - hostname: www.zoom-pro.app
-    service: http://localhost:8080
+    service: http://127.0.0.1:80
+  - hostname: api.zoom-pro.app
+    service: http://127.0.0.1:5000
   - service: http_status:404

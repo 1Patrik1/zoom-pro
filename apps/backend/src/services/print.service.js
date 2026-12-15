@@ -274,7 +274,7 @@ export const printService = {
       code: project.code || '',
       address: project.address || '',
       gps: hasCoordinates ? `${Number(project.lat).toFixed(5)}, ${Number(project.lng).toFixed(5)}` : '',
-      tolerance: `${project.radius || 100} m`
+      tolerance: `${project.radius ?? 100} m`
     };
     const mapQuery = hasCoordinates ? zonePayload.gps : (project.address || project.name);
     const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;

@@ -1,16 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
-import { ExportJobDetailPanel } from './ExportJobDetailPanel.jsx';
-
-const FORMATS = ['PDF', 'DOCX', 'XLSX'];
-const MODULE_HINTS = ['invoices', 'documents', 'attendance', 'daily_log', 'projects'];
-const MODULE_LABELS = { invoices: 'Faktury', documents: 'Dokumenty', attendance: 'Docházka', daily_log: 'Stavební deník', projects: 'Projekty' };
-const FORMAT_LABELS = { PDF: 'PDF – tiskový dokument', DOCX: 'Word (DOCX)', XLSX: 'Excel (XLSX)' };
+import { ExportJobDetailPanel, exportStatus } from './ExportJobDetailPanel.jsx';
 
 export function ExportsPage({ token }) {
   const [profiles, setProfiles] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [selectedJobId, setSelectedJobId] = useState('');
@@ -45,70 +41,49 @@ export function ExportsPage({ token }) {
   const selectedJob = useMemo(() => jobs.find((job) => job.id === selectedJobId) || null, [jobs, selectedJobId]);
   const stats = useMemo(() => ({
     totalJobs: jobs.length,
-    completed: jobs.filter((job) => job.status === 'COMPLETED').length,
-    signing: jobs.filter((job) => ['SIGNING', 'SIGNED'].includes(job.status)).length,
-    failed: jobs.filter((job) => job.status === 'FAILED').length
+    available: jobs.filter((job) => job.fileAvailable).length,
+    withoutFile: jobs.filter((job) => !job.fileAvailable).length
   }), [jobs]);
 
   async function handleCreateJob(event) {
     event.preventDefault();
-    const form = event.currentTarget;
     setError('');
     setMessage('');
+    setSubmitting(true);
     try {
-      const created = await api.post('exports/jobs', token, {
-        moduleKey: form.moduleKey.value,
-        format: form.format.value,
-        filters: {
-          status: form.status.value,
-          dateFrom: form.dateFrom.value,
-          dateTo: form.dateTo.value
-        }
-      });
-      setMessage(`Export job ${created.id} byl založen.`);
-      form.reset();
-      await loadData();
-      if (created?.id) setSelectedJobId(created.id);
+      const created = await api.post('exports/jobs', token, { moduleKey: 'inventory', format: 'CSV' });
+      if (!created.fileAvailable) throw new Error('CSV soubor není dostupný.');
+      setMessage(`CSV bylo vytvořeno. Počet položek: ${created.recordCount}.`);
+      setJobs((current) => [created, ...current].slice(0, 100));
+      setSelectedJobId(created.id);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
   return (
     <div className="space-y-6">
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 md:grid-cols-3">
         <StatCard title="Export joby" value={stats.totalJobs} tone="text-white" />
-        <StatCard title="Dokončeno" value={stats.completed} tone="text-emerald-400" />
-        <StatCard title="Podepisování" value={stats.signing} tone="text-amber-400" />
-        <StatCard title="Selhalo" value={stats.failed} tone="text-rose-400" />
+        <StatCard title="CSV k dispozici" value={stats.available} tone="text-emerald-400" />
+        <StatCard title="Bez dostupného souboru" value={stats.withoutFile} tone="text-amber-400" />
       </section>
 
       <section className="grid gap-6 2xl:grid-cols-[420px_minmax(0,1fr)_420px]">
         <div className="space-y-6">
           <form onSubmit={handleCreateJob} className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="text-lg font-black text-blue-400">Nový export job</h2>
-            <p className="text-sm text-slate-400">Exportní job vytváří auditovatelný požadavek, na který lze později navázat dokument nebo podpis.</p>
-            <label className="block text-xs font-bold text-slate-400">Zdrojový modul</label>
-            <select name="moduleKey" required defaultValue="invoices" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
-              {MODULE_HINTS.map((item) => <option key={item} value={item}>{MODULE_LABELS[item]}</option>)}
-            </select>
-            <select name="format" defaultValue="PDF" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
-              {FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABELS[f]}</option>)}
-            </select>
-            <select name="status" defaultValue="" aria-label="Filtrovat podle stavu" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
-              <option value="">Všechny stavy</option><option value="DRAFT">Koncept</option><option value="PENDING_APPROVAL">Čeká na schválení</option><option value="APPROVED">Schváleno</option><option value="PAID">Zaplaceno</option>
-            </select>
-            <div className="grid gap-3 md:grid-cols-2">
-              <input name="dateFrom" type="date" className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
-              <input name="dateTo" type="date" className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
-            </div>
+            <h2 className="text-lg font-black text-blue-400">Export skladu do CSV</h2>
+            <p className="text-sm text-slate-400">Vytvoří CSV aktuálního skladu vaší firmy, bez filtrů, cen, dodavatelů a podpisu. Limit je 1 000 položek a 2 MiB; větší export se nevytvoří.</p>
             {message && <div className="rounded-2xl border border-emerald-900 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{message}</div>}
             {error && <div className="rounded-2xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm text-rose-300">{error}</div>}
-            <button className="w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black uppercase text-white">Vytvořit export</button>
+            <button disabled={submitting} className="w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black uppercase text-white disabled:opacity-50">{submitting ? 'Vytvářím CSV…' : 'Vytvořit CSV'}</button>
           </form>
 
           <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
             <h3 className="mb-4 text-sm font-black uppercase tracking-widest text-emerald-400">Export profily</h3>
+            <p className="mb-3 text-sm text-slate-500">Pouze přehled; CSV export profily nepoužívá.</p>
             <div className="space-y-3">
               {profiles?.map((profile) => (
                 <div key={profile.id} className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
@@ -125,7 +100,7 @@ export function ExportsPage({ token }) {
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-black text-amber-400">Historie exportů</h3>
-              <p className="text-sm text-slate-400">Klikni na export pro detail výstupu, filtrů a navázaného podpisu.</p>
+              <p className="text-sm text-slate-400">Posledních 100 záznamů. Stáhnout lze jen skutečně vytvořené CSV.</p>
             </div>
             <button onClick={loadData} className="rounded-2xl border border-slate-700 px-4 py-2 text-sm font-bold text-slate-300">Obnovit</button>
           </div>
@@ -139,7 +114,7 @@ export function ExportsPage({ token }) {
                     <p className="text-xs text-slate-500">Format: {job.format}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs font-black text-blue-400">{job.status}</p>
+                    <p className="text-xs font-black text-blue-400">{exportStatus(job)}</p>
                     <p className="text-xs text-slate-500">{job.startedAt ? new Date(job.startedAt).toLocaleString() : '-'}</p>
                   </div>
                 </div>
@@ -149,7 +124,7 @@ export function ExportsPage({ token }) {
           </div>
         </div>
 
-        <ExportJobDetailPanel item={selectedJob} />
+        <ExportJobDetailPanel key={selectedJob?.id || ''} item={selectedJob} token={token} />
       </section>
     </div>
   );

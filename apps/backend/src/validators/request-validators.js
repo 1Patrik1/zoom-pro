@@ -1,3 +1,5 @@
+import { parseProjectRadius, PROJECT_RADIUS_ERROR } from './project-radius.js';
+
 const ROLES = ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'];
 const ASSIGNABLE_TEAM_ROLES = ['REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'];
 const ATTENDANCE_TYPES = ['PRICHOD', 'ODCHOD', 'ABSENCE'];
@@ -113,9 +115,9 @@ export const validators = {
       requiredString(body.name, 'name', 2),
       optionalNumber(body.lat, 'lat'),
       optionalNumber(body.lng, 'lng'),
-      optionalNumber(body.radius, 'radius') || (body.radius !== undefined && Number(body.radius) < 0 ? 'radius nesmí být záporné' : null),
+      body.radius !== undefined && parseProjectRadius(body.radius) === null ? PROJECT_RADIUS_ERROR : null,
       optionalNumber(body.budget, 'budget'),
-      ...['shiftStart', 'shiftEnd'].map((field) => body[field] !== undefined && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(body[field]) ? `${field} musí být čas ve formátu HH:MM` : null),
+      ...['shiftStart', 'shiftEnd'].map((field) => body[field] !== undefined && (typeof body[field] !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body[field])) ? `${field} musí být čas ve formátu HH:MM` : null),
       optionalEnum(body.gpsMode, 'gpsMode', PROJECT_GPS_MODES)
     ]);
   },

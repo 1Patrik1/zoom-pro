@@ -129,7 +129,7 @@ export default function App() {
       case 'asistent':
         return <AssistantPage db={db} token={auth.token} />;
       case 'kolize':
-        return <CollisionsPage db={db} token={auth.token} />;
+        return <CollisionsPage db={db} token={auth.token} user={auth.user} />;
       case 'projekt-asistent':
         return <ProjectAssistantPage db={db} token={auth.token} />;
       case 'tlak':

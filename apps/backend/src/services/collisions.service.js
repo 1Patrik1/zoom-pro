@@ -1,5 +1,6 @@
 import { collisionsRepo } from '../repositories/collisions.repo.js';
 import { syncRepo } from '../repositories/sync.repo.js';
+import { HttpError } from '../utils/http-error.js';
 
 function n(value) {
   const parsed = Number(value);
@@ -249,6 +250,17 @@ export const collisionsService = {
   async list(user, { status = '' } = {}) {
     const result = await collisionsRepo.list(user.companyId, { status, limit: 200 });
     return result.rows;
+  },
+
+  async setLocation(user, { collisionId, coordinates3d }) {
+    const location = coordinates3d === null ? null : {
+      x: coordinates3d.x, y: coordinates3d.y, z: coordinates3d.z,
+      floor: coordinates3d.floor?.trim() || undefined,
+      gridAxis: coordinates3d.gridAxis?.trim() || undefined
+    };
+    const { rows } = await collisionsRepo.setLocation(user.companyId, collisionId, location);
+    if (!rows.length) throw new HttpError(404, 'Kolize nebyla nalezena.');
+    return { ok: true, collision: rows[0] };
   },
 
   async setStatus(user, collisionId, status) {

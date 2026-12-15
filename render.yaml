@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: zoom-pro-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c "cd /app && node scripts/db-migrate-all.mjs && node apps/backend/src/server.js"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: APP_NAME
+        value: zoom-pro
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: CORS_ORIGIN
+        value: https://www.zoom-pro.app
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:admin@zoom-pro.app
+      - key: PG_POOL_MAX
+        value: "10"
+      - key: PG_IDLE_TIMEOUT_MS
+        value: "30000"

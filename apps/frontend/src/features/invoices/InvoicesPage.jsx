@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { MonterInvoicesPanel } from './MonterInvoicesPanel.jsx';
 import { userDisplayName } from '../../utils/user-name.js';
+import { IncomeTaxPanel } from '../../../../../shared/IncomeTaxPanel.jsx';
 
 function todayDate() {
   return new Date().toISOString().slice(0, 10);
@@ -101,6 +102,7 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
       {token && (
         <MonterInvoicesPanel token={token} user={user} db={db} />
       )}
+      <IncomeTaxPanel key={`${user.companyId}:${user.id}`} useState={useState} invoices={visibleInvoices} showInvoiceReference initialEntity={user.role === 'MONTER' ? 'osvc' : 'sro'} />
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <StatCard title="Moje / viditelné faktury" value={visibleInvoices.length} tone="text-white" />
         <StatCard title="Automaticky generované" value={autoInvoicesCount} tone="text-emerald-400" />

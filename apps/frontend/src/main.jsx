@@ -6,7 +6,7 @@ import { ErrorBoundary } from './components/ErrorBoundary.jsx'
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js?v=zoom-pro-v2-react-runtime', { updateViaCache: 'none' }).catch(() => {});
   });
 }
 

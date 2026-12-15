@@ -7,7 +7,7 @@ Multifiremní provozní aplikace pro projekty, docházku, stavební deník, skla
 - `apps/frontend` — React webová aplikace / PWA.
 - `apps/backend` — Node.js + Express API.
 - `apps/mobile` — Capacitor aplikace pro Android/iOS.
-- `schema.prisma` a kořenové SQL soubory `001_*.sql` až `021_*.sql` — schéma a migrace.
+- `schema.prisma` a kořenové očíslované soubory `NNN_*.sql` — schéma a migrace.
 - `docs/` — instalační, provozní a modulové návody.
 
 ## Rychlý lokální start
@@ -43,6 +43,10 @@ Migrátor při skutečné chybě skončí s nenulovým návratovým kódem. Pro 
 - Změny účtů zahrnují jméno, příjmení, telefon a e-mail; registrace firem a členů podporují požadované firemní údaje.
 - FCM push lze posílat na registrovaná mobilní zařízení pro projektové zprávy, chat podpory, žádosti o licenci a nové registrace.
 - Nastavení alarmu umožňuje volbu melodie ve webu i v mobilu.
+- Výchozí směna nového projektu je 07:00–15:30. Plánovaná přestávka je 30 minut při směně do 9 hodin včetně a 60 minut při delší nebo celodenní směně. Aktualizace pravidla nemění uložené časy směn, režim GPS ani záznamy docházky.
+- Katalog VZT nabízí schématické 3D náhledy a výběr rozměrů. Do trasy lze vložit rovné potrubí, kruhová i čtyřhranná kolena (15°, 30°, 45°, 60° a 90°) s nastavitelným poloměrem osy, T-kusy, Y-odbočky a kříže. V editoru zvolte vývod, od kterého má další díl pokračovat. Dříve uložené značky směru zůstanou na svém místě. Geometrie je návrhová, ne výrobní. 3D pozice kolize lze uložit u kolizí vázaných na projekt; kolizní scéna není skutečný BIM model stavby.
+- Distribuce podporuje postupný příjem objednávek. Import skladu z CSV nabízí pouze kontrolu po řádcích bez zápisu do skladu; export skladu poskytuje CSV ke stažení.
+- Mobil umožňuje [zaznamenat vlastní interní podpis](docs/internal-signature-capture.md) na přiděleném projektu. Nepodepisuje konkrétní soubor dokumentu ani nevolá externí službu.
 - SUPERADMIN má v Platformě přípravný panel platební brány. Zatím ukládá jen bezpečné předvolby; checkout, webhooky a automatické platby/licence nejsou implementované.
 
 ## Push notifikace

@@ -1,0 +1,17 @@
+{
+  "name": "@zoom-pro/engineering-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zoom Pro — jednotné výpočtové jádro pro VZT/HVAC (geometrie, dimenzování, tlakové ztráty, materiály, tvarovky, validace). Jediné autoritativní místo pro výpočty používané frontendem i backendem.",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.1"
+  }
+}

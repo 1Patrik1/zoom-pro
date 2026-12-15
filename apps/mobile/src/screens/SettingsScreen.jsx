@@ -90,7 +90,7 @@ export function SettingsScreen({ user, token, onUserUpdated, onLogout }) {
   };
 
   const clearQueue = async () => {
-    const items = await queue.list();
+    const items = await api.visibleQueue();
     for (const it of items) await queue.remove(it.key);
     setMsg('Fronta vymazána.'); setTimeout(() => setMsg(''), 1200);
   };

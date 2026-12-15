@@ -1,4 +1,7 @@
 const EARTH_RADIUS_M = 6371000;
+const DEFAULT_SHIFT_START = '07:00';
+const DEFAULT_SHIFT_END = '15:30';
+export const GEOFENCE_PREFIX = 'zoom-project:';
 
 export function parseShiftTime(value) {
   if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
@@ -7,8 +10,8 @@ export function parseShiftTime(value) {
 }
 
 export function isWithinProjectShift(project, date = new Date()) {
-  const start = parseShiftTime(project?.shiftStart || '07:00');
-  const end = parseShiftTime(project?.shiftEnd || '18:00');
+  const start = parseShiftTime(project?.shiftStart || DEFAULT_SHIFT_START);
+  const end = parseShiftTime(project?.shiftEnd || DEFAULT_SHIFT_END);
   if (start === null || end === null) return false;
   if (start === end) return true;
 
@@ -17,7 +20,7 @@ export function isWithinProjectShift(project, date = new Date()) {
 }
 
 function coordinate(value) {
-  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -28,7 +31,12 @@ export function hasProjectCoordinates(project) {
   return lat !== null && lng !== null && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
 }
 
-export function getAutoAttendanceProjects(projects = [], assignments = [], userId) {
+export function getProjectAttendanceRadius(project) {
+  // Keep stored legacy positive radii; only new writes are capped by the API.
+  return coordinate(project?.radius);
+}
+
+export function getAutoAttendanceCandidates(projects = [], assignments = [], userId) {
   const assigned = new Set(assignments
     .filter((item) => String(item?.userId) === String(userId))
     .map((item) => String(item?.projectId)));
@@ -41,19 +49,38 @@ export function getAutoAttendanceProjects(projects = [], assignments = [], userI
   ));
 }
 
+export function getAutoAttendanceProjects(projects, assignments, userId) {
+  return getAutoAttendanceCandidates(projects, assignments, userId)
+    .filter((project) => getProjectAttendanceRadius(project) > 0);
+}
+
+export function buildNativeProjectGeofence(project) {
+  const radius = getProjectAttendanceRadius(project);
+  if (!(radius > 0) || !hasProjectCoordinates(project)) return null;
+  return {
+    identifier: GEOFENCE_PREFIX + String(project.id),
+    latitude: Number(project.lat),
+    longitude: Number(project.lng),
+    radius,
+    notifyOnEntry: true,
+    notifyOnExit: true,
+    notifyOnDwell: false,
+    extras: { projectId: String(project.id) }
+  };
+}
+
 export function distanceMeters(point, project) {
+  if (!hasProjectCoordinates(point) || !hasProjectCoordinates(project)) return Infinity;
   const lat1 = coordinate(point?.lat);
   const lng1 = coordinate(point?.lng);
   const lat2 = coordinate(project?.lat);
   const lng2 = coordinate(project?.lng);
-  if ([lat1, lng1, lat2, lng2].some((value) => value === null)) return Infinity;
-
   const toRad = (degrees) => (degrees * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLng = toRad(lng2 - lng1);
   const a = Math.sin(dLat / 2) ** 2
     + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
+  return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export function findProjectAtPosition(point, projects = []) {
@@ -61,16 +88,16 @@ export function findProjectAtPosition(point, projects = []) {
     .map((project) => ({
       project,
       distance: distanceMeters(point, project),
-      radius: Math.max(1, coordinate(project.radius) ?? 100)
+      radius: getProjectAttendanceRadius(project)
     }))
-    .filter((candidate) => candidate.distance <= candidate.radius)
+    .filter((candidate) => candidate.radius > 0 && candidate.distance <= candidate.radius)
     .sort((a, b) => a.distance - b.distance)[0]?.project || null;
 }
 
 export function getGeolocationSchedule(projects = []) {
   return [...new Set(projects.map((project) => {
-    const start = project.shiftStart || '07:00';
-    const end = project.shiftEnd || '18:00';
+    const start = project.shiftStart || DEFAULT_SHIFT_START;
+    const end = project.shiftEnd || DEFAULT_SHIFT_END;
     return start === end ? '1-7 00:00-23:59' : '1-7 ' + start + '-' + end;
   }))];
 }

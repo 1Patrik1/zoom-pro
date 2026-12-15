@@ -338,8 +338,8 @@ model Project {
   plannedStart DateTime?
   plannedEnd   DateTime?
   shiftStart   String    @default("07:00")
-  shiftEnd     String    @default("18:00")
-  breakMinutes Int       @default(60)
+  shiftEnd     String    @default("15:30")
+  breakMinutes Int       @default(30)
   budget       Float?
 
   // Vztahy

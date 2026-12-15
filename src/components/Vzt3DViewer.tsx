@@ -1,6 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { VztComponent } from '../types';
+import { createViewerCamera } from '../../apps/frontend/src/viewer/viewerCamera.js';
+import { mountViewerControls } from '../../apps/frontend/src/viewer/viewerControls.js';
+
+function clearModel(group: THREE.Group) {
+  const materials = new Set<THREE.Material>();
+  for (const child of group.children) {
+    const mesh = child as THREE.Mesh;
+    mesh.geometry.dispose();
+    materials.add(mesh.material as THREE.Material);
+  }
+  group.clear();
+  materials.forEach(material => material.dispose());
+}
 
 interface Vzt3DViewerProps {
   component: Partial<VztComponent>;
@@ -14,33 +27,31 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
   autoRotate = true,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const controlsHost = useRef<HTMLDivElement>(null);
   const meshGroupRef = useRef<THREE.Group | null>(null);
+  const rigRef = useRef<ReturnType<typeof createViewerCamera> | null>(null);
+  const previousRotation = useRef(autoRotate);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    if (!mountRef.current) return;
+    if (!mountRef.current || !controlsHost.current) return;
     const container = mountRef.current;
-    const width = container.clientWidth || 400;
-    const height = container.clientHeight || 320;
 
     // Scene
     const scene = new THREE.Scene();
-    sceneRef.current = scene;
     scene.background = new THREE.Color(0x0a0f1d);
 
-    // Camera
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 1000);
-    camera.position.set(2.8, 2.2, 3.2);
-    camera.lookAt(0, 0, 0);
-
     // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setSize(width, height);
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      setUnavailable(true);
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    rendererRef.current = renderer;
 
     container.replaceChildren(renderer.domElement);
 
@@ -48,6 +59,9 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
     const grid = new THREE.GridHelper(10, 20, 0x1e293b, 0x0f172a);
     grid.position.y = -0.8;
     scene.add(grid);
+    const axes = new THREE.AxesHelper(1);
+    axes.visible = false;
+    scene.add(axes);
 
     // Lighting setup
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
@@ -70,81 +84,51 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
     meshGroupRef.current = group;
     scene.add(group);
 
-    // Interactive mouse / touch controls
-    let isDragging = false;
-    let prevMouse = { x: 0, y: 0 };
-
-    const onMouseDown = (e: MouseEvent) => {
-      isDragging = true;
-      prevMouse = { x: e.clientX, y: e.clientY };
-    };
-
-    const onMouseMove = (e: MouseEvent) => {
-      if (!isDragging || !meshGroupRef.current) return;
-      const deltaX = e.clientX - prevMouse.x;
-      const deltaY = e.clientY - prevMouse.y;
-      meshGroupRef.current.rotation.y += deltaX * 0.01;
-      meshGroupRef.current.rotation.x += deltaY * 0.01;
-      prevMouse = { x: e.clientX, y: e.clientY };
-    };
-
-    const onMouseUp = () => {
-      isDragging = false;
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      camera.position.z = Math.max(1.2, Math.min(9, camera.position.z + e.deltaY * 0.005));
-    };
-
-    container.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    container.addEventListener('wheel', onWheel, { passive: false });
-
-    // Animation Loop
-    let animId: number;
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      if (autoRotate && meshGroupRef.current && !isDragging) {
-        meshGroupRef.current.rotation.y += 0.004;
-      }
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    let resizeRafId: number | null = null;
-    const handleResize = () => {
-      if (resizeRafId !== null) {
-        cancelAnimationFrame(resizeRafId);
-      }
-      resizeRafId = requestAnimationFrame(() => {
-        if (!mountRef.current || !rendererRef.current) return;
-        const w = mountRef.current.clientWidth;
-        const h = mountRef.current.clientHeight;
-        if (w === 0 || h === 0) return;
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        rendererRef.current.setSize(w, h, false);
-      });
-    };
-
-    const resizeObserver = new ResizeObserver(() => {
-      handleResize();
+    const rig = createViewerCamera(renderer.domElement, {
+      position: [2.8, 2.2, 3.2], fov: 42,
+      bounds: () => new THREE.Box3().setFromObject(group),
+      autoRotate, visual: { grid: true, axes: false, wireframe },
+      applyVisual: settings => {
+        grid.visible = settings.grid;
+        axes.visible = settings.axes;
+        for (const child of group.children) {
+          ((child as THREE.Mesh).material as THREE.MeshStandardMaterial).wireframe = settings.wireframe;
+        }
+      },
     });
+    rigRef.current = rig;
+    const unmountControls = mountViewerControls(controlsHost.current, renderer.domElement, rig, '3D náhled komponenty');
+    const animate = (time: number) => {
+      animId = requestAnimationFrame(animate);
+      rig.tick(time);
+      renderer.render(scene, rig.camera);
+    };
+    let animId = requestAnimationFrame(animate);
+
+    const handleResize = () => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (!w || !h) return;
+      rig.resize(w, h);
+      renderer.setSize(w, h, false);
+    };
+    const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
+    handleResize();
+    rig.reframe(true);
 
     return () => {
       cancelAnimationFrame(animId);
-      if (resizeRafId !== null) {
-        cancelAnimationFrame(resizeRafId);
-      }
       resizeObserver.disconnect();
-      container.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      container.removeEventListener('wheel', onWheel);
+      unmountControls();
+      rig.dispose();
+      clearModel(group);
+      grid.dispose();
+      axes.dispose();
       renderer.dispose();
+      renderer.domElement.remove();
+      rigRef.current = null;
+      meshGroupRef.current = null;
     };
   }, []);
 
@@ -154,11 +138,7 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
     const group = meshGroupRef.current;
 
     // Clear old children
-    while (group.children.length > 0) {
-      const obj = group.children[0] as THREE.Mesh;
-      if (obj.geometry) obj.geometry.dispose();
-      group.remove(obj);
-    }
+    clearModel(group);
 
     const type = component.type || 'Rovné';
     const medium = component.medium || 'VZT';
@@ -213,7 +193,6 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
       color: mainColor,
       metalness,
       roughness,
-      wireframe,
       side: THREE.DoubleSide,
     });
 
@@ -716,14 +695,27 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
         group.add(door);
       }
     }
-  }, [component, wireframe]);
+    const rig = rigRef.current;
+    if (rig) {
+      rig.setVisual('wireframe', rig.state.wireframe);
+      rig.reframe();
+    }
+  }, [component]);
+
+  useEffect(() => { rigRef.current?.setVisual('wireframe', wireframe); }, [wireframe]);
+  useEffect(() => {
+    if (previousRotation.current !== autoRotate) rigRef.current?.setRotation(autoRotate);
+    previousRotation.current = autoRotate;
+  }, [autoRotate]);
 
   const shape = component.shape || (component.type === 'Kruhové' ? 'KULATE' : 'HRANATE');
   const isRound = shape === 'KULATE' || component.type === 'Kruhové';
 
   return (
-    <div className="relative w-full h-full min-h-[340px] overflow-hidden rounded-xl bg-slate-950/90 border border-slate-800 shadow-2xl flex items-center justify-center">
-      <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+    <div className="w-full overflow-hidden rounded-xl bg-slate-950/90 border border-slate-800 shadow-2xl">
+      <div className="relative">
+        <div ref={mountRef} className="w-full h-[340px]" />
+        {unavailable && <p role="status" className="absolute inset-x-4 bottom-4 text-sm text-slate-200">WebGL není dostupné. Parametry komponenty můžete nadále upravovat.</p>}
 
       {/* 3D HUD Indicators */}
       <div className="absolute top-3 left-3 bg-slate-950/90 backdrop-blur-md px-3.5 py-2 rounded-xl border border-cyan-500/30 text-xs font-mono text-cyan-300 flex flex-col space-y-1 shadow-lg pointer-events-none">
@@ -761,11 +753,8 @@ export const Vzt3DViewer: React.FC<Vzt3DViewerProps> = ({
         </div>
       </div>
 
-      <div className="absolute bottom-3 right-3 text-[11px] font-mono text-slate-400 bg-slate-950/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800 pointer-events-none flex items-center space-x-2">
-        <span>🖱️ Tažením otáčejte 3D</span>
-        <span>•</span>
-        <span>Kolečkem zoom</span>
       </div>
+      <div ref={controlsHost} />
     </div>
   );
 };

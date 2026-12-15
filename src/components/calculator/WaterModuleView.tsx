@@ -5,7 +5,6 @@ import {
   TrendingUp,
   Gauge,
   Box,
-  RotateCw,
   Plus,
   ArrowRight,
   Zap,
@@ -43,8 +42,6 @@ export const WaterModuleView: React.FC<WaterModuleViewProps> = ({
   onAddComponent,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
-  const [isWireframe, setIsWireframe] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(true);
 
   // 1. Fixtures & Design Flow according to ČSN 75 5455
   const [flowMode, setFlowMode] = useState<'FIXTURES' | 'MANUAL'>('FIXTURES');
@@ -486,27 +483,6 @@ export const WaterModuleView: React.FC<WaterModuleViewProps> = ({
                   3D Model Vodovodního Potrubí — DN{dn} ({material})
                 </span>
               </div>
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setIsWireframe(!isWireframe)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
-                    isWireframe ? 'bg-blue-500/20 border-blue-500 text-blue-300' : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  Drátový model
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoRotate(!autoRotate)}
-                  className={`p-1.5 rounded-lg border text-xs ${
-                    autoRotate ? 'bg-blue-500/20 border-blue-500 text-blue-300' : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                  title="Rotace"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
-              </div>
             </div>
 
             <div className="flex-1 w-full min-h-[350px]">
@@ -521,8 +497,6 @@ export const WaterModuleView: React.FC<WaterModuleViewProps> = ({
                   offset: offsetMm,
                   material,
                 }}
-                wireframe={isWireframe}
-                autoRotate={autoRotate}
               />
             </div>
           </div>

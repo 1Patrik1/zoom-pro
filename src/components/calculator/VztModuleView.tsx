@@ -5,7 +5,6 @@ import {
   TrendingUp,
   Gauge,
   Box,
-  RotateCw,
   Plus,
   ArrowRight,
   Zap,
@@ -19,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Project, VztComponent, VztComponentType, VztProfileShape } from '../../types';
 import { Vzt3DViewer } from '../Vzt3DViewer';
+import { HvacFittingCatalog } from '../../../apps/frontend/src/features/vzt/HvacFittingCatalog.jsx';
 
 interface VztModuleViewProps {
   projects: Project[];
@@ -47,8 +47,6 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
   onAddComponent,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
-  const [isWireframe, setIsWireframe] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(true);
 
   // 1. Air Flow & Sizing State
   const [airFlowM3h, setAirFlowM3h] = useState(1800);
@@ -87,6 +85,25 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
   const [hasInsulation, setHasInsulation] = useState(false);
   const [insulationThicknessMm, setInsulationThicknessMm] = useState(20);
   const [note, setNote] = useState('');
+
+  const applyCatalogPreset = ({ preset }: { preset: Partial<VztComponent> }) => {
+    if (!preset.type || !preset.shape) return;
+    setCompType(preset.type);
+    setProfileShape(preset.shape);
+    if (preset.diameter !== undefined) setDiameter(preset.diameter);
+    if (preset.diameter2 !== undefined) setDiameter2(preset.diameter2);
+    if (preset.width !== undefined) setWidth(preset.width);
+    if (preset.height !== undefined) setHeight(preset.height);
+    if (preset.width2 !== undefined) setWidth2(preset.width2);
+    if (preset.height2 !== undefined) setHeight2(preset.height2);
+    if (preset.branchDiameter !== undefined) setBranchDiameter(preset.branchDiameter);
+    if (preset.branchWidth !== undefined) setBranchWidth(preset.branchWidth);
+    if (preset.branchHeight !== undefined) setBranchHeight(preset.branchHeight);
+    if (preset.length !== undefined) setLength(preset.length);
+    if (preset.angle !== undefined) setAngle(preset.angle);
+    if (preset.radius !== undefined) setRadiusMm(preset.radius);
+    if (preset.offset !== undefined) setOffsetMm(preset.offset);
+  };
 
   // 3. System Pressure Loss Network State
   const [ductLengthM, setDuctLengthM] = useState(25);
@@ -566,6 +583,7 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* 3D Viewport Column (7 cols) */}
         <div className="lg:col-span-7 flex flex-col space-y-4">
+          <HvacFittingCatalog onPreview={applyCatalogPreset} />
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl flex-1 flex flex-col min-h-[440px]">
             <div className="flex items-center justify-between mb-3 px-2">
               <div className="flex items-center space-x-2">
@@ -573,27 +591,6 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
                 <span className="font-bold text-slate-200 text-sm">
                   3D VZT Model — {compType} [{profileShape}]
                 </span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setIsWireframe(!isWireframe)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
-                    isWireframe ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300' : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  Drátový model
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoRotate(!autoRotate)}
-                  className={`p-1.5 rounded-lg border text-xs ${
-                    autoRotate ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300' : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                  title="Rotace"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
               </div>
             </div>
 
@@ -620,8 +617,6 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
                   sheetThickness,
                   requiresAccessDoor,
                 }}
-                wireframe={isWireframe}
-                autoRotate={autoRotate}
               />
             </div>
           </div>
@@ -781,6 +776,7 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
                         onChange={e => setDiameter(parseInt(e.target.value))}
                         className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-cyan-300 font-mono font-bold"
                       >
+                        {!STANDARD_SPIRO_DIAMETERS.includes(diameter) && <option value={diameter}>Ø {diameter} mm</option>}
                         {STANDARD_SPIRO_DIAMETERS.map(d => (
                           <option key={d} value={d}>
                             Ø {d} mm (ČSN EN 1506)
@@ -807,6 +803,7 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
                         onChange={e => setDiameter2(parseInt(e.target.value))}
                         className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-emerald-300 font-mono font-bold"
                       >
+                        {diameter2 !== diameter && !STANDARD_SPIRO_DIAMETERS.includes(diameter2) && <option value={diameter2}>Ø {diameter2} mm</option>}
                         {STANDARD_SPIRO_DIAMETERS.filter(d => d !== diameter).map(d => (
                           <option key={d} value={d}>
                             Ø {d} mm
@@ -825,6 +822,7 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
                         onChange={e => setBranchDiameter(parseInt(e.target.value))}
                         className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-cyan-300 font-mono font-bold"
                       >
+                        {!STANDARD_SPIRO_DIAMETERS.includes(branchDiameter) && <option value={branchDiameter}>Ø {branchDiameter} mm</option>}
                         {STANDARD_SPIRO_DIAMETERS.map(d => (
                           <option key={d} value={d}>
                             Ø {d} mm
@@ -949,6 +947,7 @@ export const VztModuleView: React.FC<VztModuleViewProps> = ({
                         onChange={e => setDiameter(parseInt(e.target.value))}
                         className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-emerald-300 font-mono font-bold"
                       >
+                        {!STANDARD_SPIRO_DIAMETERS.includes(diameter) && <option value={diameter}>Ø {diameter} mm</option>}
                         {STANDARD_SPIRO_DIAMETERS.map(d => (
                           <option key={d} value={d}>
                             Ø {d} mm

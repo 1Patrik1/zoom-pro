@@ -9,7 +9,13 @@ import path from 'node:path';
 import { Client } from 'pg';
 
 const ROOT = process.cwd();
-const dbUrl = process.env.DATABASE_URL;
+let dbUrl = process.env.DATABASE_URL;
+if (!dbUrl) {
+  try {
+    const raw = await fs.readFile(path.join(ROOT, 'apps/backend/.env'), 'utf8');
+    dbUrl = raw.match(/DATABASE_URL=(.+)/)?.[1]?.trim();
+  } catch {}
+}
 if (!dbUrl) { console.error('DATABASE_URL is required'); process.exit(1); }
 
 const client = new Client({ connectionString: dbUrl });

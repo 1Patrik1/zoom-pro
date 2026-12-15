@@ -5,7 +5,6 @@ import {
   TrendingUp,
   Gauge,
   Box,
-  RotateCw,
   Plus,
   ArrowRight,
   Zap,
@@ -44,8 +43,6 @@ export const HeatingModuleView: React.FC<HeatingModuleViewProps> = ({
   onAddComponent,
 }) => {
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
-  const [isWireframe, setIsWireframe] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(true);
 
   // 1. Thermal Power & Temperature Gradients
   const [heatingPowerKw, setHeatingPowerKw] = useState(25);
@@ -482,27 +479,6 @@ export const HeatingModuleView: React.FC<HeatingModuleViewProps> = ({
                   3D Model Otopného Potrubí / Armatury — DN{dn} ({compType})
                 </span>
               </div>
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setIsWireframe(!isWireframe)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
-                    isWireframe ? 'bg-red-500/20 border-red-500 text-red-300' : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  Drátový model
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAutoRotate(!autoRotate)}
-                  className={`p-1.5 rounded-lg border text-xs ${
-                    autoRotate ? 'bg-red-500/20 border-red-500 text-red-300' : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}
-                  title="Rotace"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
-              </div>
             </div>
 
             <div className="flex-1 w-full min-h-[350px]">
@@ -517,8 +493,6 @@ export const HeatingModuleView: React.FC<HeatingModuleViewProps> = ({
                   offset: offsetMm,
                   material,
                 }}
-                wireframe={isWireframe}
-                autoRotate={autoRotate}
               />
             </div>
           </div>

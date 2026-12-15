@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  resolve: { dedupe: ['react', 'react-dom'] },
+  define: {
+    'import.meta.env.VITE_API_URL': JSON.stringify(process.env.VITE_API_URL || 'https://api.zoom-pro.app'),
+  },
   plugins: [
     react(),
     VitePWA({
@@ -26,6 +30,10 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/signatures/internal/'),
+            handler: 'NetworkOnly'
+          },
           {
             urlPattern: /^https:\/\/api\..*/,
             handler: 'NetworkFirst',

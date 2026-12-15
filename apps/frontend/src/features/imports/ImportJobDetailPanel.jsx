@@ -1,50 +1,59 @@
-export function ImportJobDetailPanel({ item }) {
-  if (!item) {
-    return <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6 text-sm text-slate-500">Vyber import job pro detail.</div>;
-  }
+import { useEffect, useState } from 'react';
+import { api } from '../../api/client.js';
 
+export function isInventoryValidation(item) {
+  return item?.auditReason === 'inventory_csv_validation_v1';
+}
+
+export function importStatus(item) {
+  if (!isInventoryValidation(item)) return 'Starší záznam · neověřeno';
+  return item.status === 'COMPLETED' ? 'Validace bez chyb' : 'Validace s chybami';
+}
+
+export function ImportJobDetailPanel({ item, token }) {
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState('');
+  const jobId = isInventoryValidation(item) ? item.id : null;
+  const immediateRows = item?.rowResults;
+
+  useEffect(() => {
+    if (!jobId || immediateRows) return;
+    let active = true;
+    setReport(null);
+    setError('');
+    api.get(`imports/jobs/${encodeURIComponent(jobId)}/rows`, token).then(
+      (rows) => { if (active) setReport(rows); },
+      (err) => { if (active) setError(err.message); }
+    );
+    return () => { active = false; };
+  }, [jobId, token, immediateRows]);
+
+  if (!item) return <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6 text-sm text-slate-500">Vyberte záznam pro detail.</div>;
+  const rows = immediateRows ?? report;
   return (
-    <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-xl font-black text-white">{item.moduleKey}</h3>
-          <p className="text-sm text-slate-500">{item.status}</p>
-        </div>
-        <div className="text-right text-xs text-slate-500">
-          <div>ID: {item.id}</div>
-          <div>{item.startedAt ? new Date(item.startedAt).toLocaleString() : '-'}</div>
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-300">
-          <p className="text-xs font-black uppercase tracking-widest text-emerald-400">Zdroj</p>
-          <div className="mt-3 space-y-2">
-            <div><span className="font-bold">Soubor:</span> {item.sourceFileName || '-'}</div>
-            <div><span className="font-bold">URL:</span> {item.sourceFileUrl || '-'}</div>
-            <div><span className="font-bold">Dry run:</span> {item.isDryRun ? 'ano' : 'ne'}</div>
-            <div><span className="font-bold">Started by:</span> {item.startedBy || '-'}</div>
-            <div><span className="font-bold">Dokončeno:</span> {item.completedAt ? new Date(item.completedAt).toLocaleString() : '-'}</div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-300">
-          <p className="text-xs font-black uppercase tracking-widest text-blue-400">Statistika zpracování</p>
-          <div className="mt-3 space-y-2">
-            <div><span className="font-bold">Řádků celkem:</span> {item.totalRows ?? 0}</div>
-            <div><span className="font-bold">OK:</span> {item.successRows ?? 0}</div>
-            <div><span className="font-bold">Varování:</span> {item.warningRows ?? 0}</div>
-            <div><span className="font-bold">Chyby:</span> {item.errorRows ?? 0}</div>
-            <div><span className="font-bold">Přeskočeno:</span> {item.skippedRows ?? 0}</div>
-            <div><span className="font-bold">Aktualizováno:</span> {item.updatedRows ?? 0}</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
-        <p className="text-xs font-black uppercase tracking-widest text-amber-400">Error log / audit reason</p>
-        <pre className="mt-3 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-300">{JSON.stringify({ auditReason: item.auditReason || null, errorLog: item.errorLog || null }, null, 2)}</pre>
-      </div>
-    </div>
+    <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-6">
+      <h3 className="break-all text-xl font-black text-white">{item.sourceFileName}</h3>
+      <p className="text-sm text-slate-300">{importStatus(item)}</p>
+      {jobId ? (
+        <>
+          <p className="text-sm text-slate-300">Celkem: {item.totalRows} · Platné: {item.successRows} · Chybné: {item.errorRows}. Sklad se nezměnil.</p>
+          {error && <p role="alert" className="text-sm text-rose-300">Výsledky nelze načíst: {error}</p>}
+          {!rows && !error && <p className="text-sm text-slate-400">Načítám výsledky…</p>}
+          {rows && <div className="max-h-96 overflow-auto">
+            <table className="w-full text-left text-sm text-slate-300">
+              <thead><tr><th scope="col">Řádek CSV</th><th scope="col">Výsledek</th></tr></thead>
+              <tbody>{rows.map((row) => (
+                <tr className="border-t border-slate-800" key={row.rowNumber}>
+                  <td className="py-2 pr-3 align-top">{row.rowNumber}</td>
+                  <td className={row.status === 'VALID' ? 'py-2 text-emerald-300' : 'py-2 text-rose-300'}>
+                    {row.status === 'VALID' ? 'Platný' : row.messages.join(' ')}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>}
+        </>
+      ) : <p className="text-sm text-slate-400">Tento historický záznam nedokládá provedení validace. Nový běh z něj nelze spustit.</p>}
+    </section>
   );
 }

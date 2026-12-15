@@ -1,0 +1,35 @@
+name: Deploy backend to Render
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/backend/**'
+      - 'scripts/**'
+      - '[0-9][0-9][0-9]_*.sql'
+      - 'Dockerfile'
+      - 'render.yaml'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/render-backend.yml'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Check backend syntax
+        run: node --check apps/backend/src/server.js && node --check apps/backend/src/app.js
+      - name: Trigger Render deploy
+        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+        run: curl --fail --silent --show-error -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+      - name: Require Render deploy hook
+        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL == '' }}
+        run: echo 'Add RENDER_DEPLOY_HOOK_URL in GitHub repository secrets.' && exit 1

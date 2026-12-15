@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS "ProjectPlanMarker" (
 CREATE INDEX IF NOT EXISTS "idx_ProjectPlanMarker_plan"
   ON "ProjectPlanMarker" ("planId", "createdAt");
 
-INSERT INTO "Permission" (id, key, "moduleKey", label, description, "createdAt")
+INSERT INTO "Permission" (id, key, "moduleKey", label, description)
 VALUES
   (gen_random_uuid(), 'plans.read', 'plans', 'Číst výkresy', 'Prohlížet výkresy a plány projektu'),
   (gen_random_uuid(), 'plans.manage', 'plans', 'Spravovat výkresy', 'Nahrávat, verzovat a archivovat výkresy'),

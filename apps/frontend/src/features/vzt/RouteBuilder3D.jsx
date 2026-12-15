@@ -1,28 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createViewerCamera } from '../../viewer/viewerCamera.js';
+import { mountViewerControls } from '../../viewer/viewerControls.js';
 import { STANDARD_ROUND_DIAMETERS_MM } from './constants.js';
 import { sizeDuctForFlow } from './engine.js';
+import { HvacRouteCatalog } from './HvacRouteCatalog.jsx';
+import { buildRouteLayout } from './routeGeometry.js';
+import { aggregateRouteBom } from './routeBom.js';
 
 // Three.js se načítá z lokálního balíčku aplikace, bez závislosti na CDN.
 
-function aggregateBom(segments) {
-  const aggregate = {};
-  (segments || []).forEach((segment) => {
-    const spec = segment.shape === 'round' ? `ø${segment.dia}` : `${segment.a}x${segment.b}`;
-    const isStraight = segment.type === 'straight';
-    const key = `${isStraight ? 'PIPE' : 'BEND'}-${segment.shape}-${spec}`;
-    const name = isStraight
-      ? (segment.shape === 'round' ? `Spiro Ø${segment.dia}` : `Kanál ${segment.a}×${segment.b}`)
-      : (segment.shape === 'round' ? `Koleno Ø${segment.dia} 90°` : `Oblouk ${segment.a}×${segment.b} 90°`);
-    if (!aggregate[key]) aggregate[key] = { name, spec, qty: 0, unit: isStraight ? 'm' : 'ks' };
-    aggregate[key].qty += isStraight ? Math.max(0, Number(segment.length) || 0) / 1000 : 1;
-  });
-  return Object.values(aggregate);
-}
-
 export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
   const containerRef = useRef(null);
+  const controlsHost = useRef(null);
   const stateRef = useRef({ segments: [] });
   const rebuildRef = useRef(() => {});
   const [shape, setShape] = useState('round');
@@ -30,29 +20,39 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
   const [a, setA] = useState(400);
   const [b, setB] = useState(200);
   const [segLen, setSegLen] = useState(1000);
+  const [elbowAngle, setElbowAngle] = useState(90);
+  const [elbowRadius, setElbowRadius] = useState(300);
+  const [elbowDir, setElbowDir] = useState('left');
   const [flow, setFlow] = useState(500);
   const [vmax, setVmax] = useState(5);
-  const [bom, setBom] = useState([]);
+  const [activePath, setActivePath] = useState('main');
   const [suggest, setSuggest] = useState(null);
   const [ready, setReady] = useState(false);
   const [renderError, setRenderError] = useState('');
   const [segments, setSegments] = useState([]);
   const [routeMessage, setRouteMessage] = useState('');
+  const bom = useMemo(() => aggregateRouteBom(segments), [segments]);
+  const { outlets } = useMemo(() => buildRouteLayout(segments, { geometry: false }), [segments]);
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(`${storageKey}:routes`) || '[]');
-      if (Array.isArray(saved)) {
-        stateRef.current.segments = saved;
-        setSegments(saved);
-        setBom(aggregateBom(saved));
-      }
-    } catch { /* Keep the empty editable route if saved data is invalid. */ }
+      const next = Array.isArray(saved) ? saved : [];
+      buildRouteLayout(next, { geometry: false });
+      stateRef.current.segments = next;
+      setRouteMessage('');
+    } catch {
+      stateRef.current.segments = [];
+      setRouteMessage('Uloženou trasu nelze načíst. Původní záznam zůstane uložen, dokud trasu znovu neuložíte.');
+    }
+    setSegments(stateRef.current.segments);
+    setActivePath('main');
+    rebuildRef.current();
   }, [storageKey]);
 
   useEffect(() => {
     let disposed = false;
-    let renderer, scene, camera, controls, animFrame, resizeObserver;
+    let renderer, scene, rig, unmountControls, animFrame, resizeObserver, releaseScene;
     (() => {
       const container = containerRef.current;
       if (!container) return;
@@ -60,142 +60,140 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
 
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0xf8fafc);
-      scene.add(new THREE.GridHelper(10, 10, 0x2563eb, 0x334155));
-      scene.add(new THREE.AxesHelper(1));
+      const grid = new THREE.GridHelper(10, 10, 0x2563eb, 0x334155);
+      const axes = new THREE.AxesHelper(1);
+      const route = new THREE.Group();
+      scene.add(grid, axes, route);
       scene.add(new THREE.AmbientLight(0xffffff, 0.6));
       const dir = new THREE.DirectionalLight(0xffffff, 0.8);
       dir.position.set(5, 10, 7); scene.add(dir);
 
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 360);
-      camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 1000);
-      camera.position.set(3, 3, 5); camera.lookAt(0, 0, 0);
-
       try {
         renderer = new THREE.WebGLRenderer({ antialias: true });
       } catch {
-        setRenderError('WebGL není v tomto prohlížeči dostupné. 2D náhled a výkaz materiálu zůstávají funkční.');
+        grid.dispose();
+        axes.dispose();
+        setRenderError('WebGL není v tomto prohlížeči dostupné. Editor trasy a výkaz materiálu zůstávají funkční.');
         return;
       }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(w, h, false);
-      renderer.domElement.style.display = 'block';
-      renderer.domElement.style.width = '100%';
-      renderer.domElement.style.height = '100%';
       container.appendChild(renderer.domElement);
-
-      controls = new OrbitControls(camera, renderer.domElement);
-      controls.enableDamping = true;
 
       const metal = new THREE.MeshStandardMaterial({ color: 0xc0c0c0, roughness: 0.4, metalness: 0.6 });
       const joint = new THREE.MeshStandardMaterial({ color: 0x2563eb });
+      const branchMetal = new THREE.MeshStandardMaterial({ color: 0x60a5a0, roughness: 0.5, metalness: 0.35 });
+      rig = createViewerCamera(renderer.domElement, {
+        position: [3, 3, 5], bounds: () => new THREE.Box3().setFromObject(route),
+        visual: { grid: true, axes: true, wireframe: false },
+        applyVisual: settings => {
+          grid.visible = settings.grid;
+          axes.visible = settings.axes;
+          metal.wireframe = joint.wireframe = branchMetal.wireframe = settings.wireframe;
+        },
+      });
+      unmountControls = mountViewerControls(controlsHost.current, renderer.domElement, rig, '3D trasa potrubí');
+      const clearRoute = () => {
+        for (const mesh of route.children) mesh.geometry.dispose();
+        route.clear();
+      };
+      releaseScene = () => {
+        clearRoute();
+        metal.dispose();
+        joint.dispose();
+        branchMetal.dispose();
+        grid.dispose();
+        axes.dispose();
+      };
 
       const rebuild = () => {
-        const toRemove = [];
-        scene.traverse((c) => { if (c.isMesh) toRemove.push(c); });
-        toRemove.forEach((m) => { scene.remove(m); m.geometry?.dispose(); });
-
-        let pos = new THREE.Vector3(0, 0, 0);
-        let dir3 = new THREE.Vector3(1, 0, 0);
-
-        const bomAgg = {};
-        stateRef.current.segments.forEach((seg) => {
-          const spec = seg.shape === 'round' ? `ø${seg.dia}` : `${seg.a}x${seg.b}`;
-          if (seg.type === 'straight') {
-            const lenM = seg.length / 1000;
-            let geom;
-            if (seg.shape === 'round') {
-              const r = (seg.dia / 2) / 1000;
-              geom = new THREE.CylinderGeometry(r, r, lenM, 32);
-            } else {
-              const w2 = (seg.a / 1000), h2 = (seg.b / 1000);
-              geom = new THREE.BoxGeometry(w2, lenM, h2);
-            }
-            const mesh = new THREE.Mesh(geom, metal);
-            mesh.geometry.rotateX(Math.PI / 2);
-            mesh.lookAt(dir3);
-            mesh.position.copy(pos.clone().add(dir3.clone().multiplyScalar(lenM / 2)));
-            scene.add(mesh);
-            pos.add(dir3.clone().multiplyScalar(lenM));
-
-            const key = `PIPE-${seg.shape}-${spec}`;
-            const name = seg.shape === 'round' ? `Spiro Ø${seg.dia}` : `Kanál ${seg.a}×${seg.b}`;
-            if (!bomAgg[key]) bomAgg[key] = { name, spec, qty: 0, unit: 'm' };
-            bomAgg[key].qty += lenM;
-          } else if (seg.type === 'turn') {
-            let g;
-            if (seg.shape === 'round') {
-              g = new THREE.SphereGeometry(((seg.dia / 2) / 1000) * 1.2, 24, 24);
-            } else {
-              g = new THREE.BoxGeometry((seg.a / 1000) * 1.15, (seg.a / 1000) * 1.15, (seg.b / 1000) * 1.15);
-            }
-            const jm = new THREE.Mesh(g, joint);
-            jm.position.copy(pos);
-            scene.add(jm);
-
-            if (seg.dir === 'up')     dir3.set(0, 1, 0);
-            else if (seg.dir === 'down')   dir3.set(0, -1, 0);
-            else {
-              const angle = seg.dir === 'left' ? Math.PI / 2 : -Math.PI / 2;
-              dir3.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
-              dir3.x = Math.round(dir3.x); dir3.y = Math.round(dir3.y); dir3.z = Math.round(dir3.z);
-            }
-            const key = `BEND-${seg.shape}-${spec}`;
-            const name = seg.shape === 'round' ? `Koleno Ø${seg.dia} 90°` : `Oblouk ${seg.a}×${seg.b} 90°`;
-            if (!bomAgg[key]) bomAgg[key] = { name, spec, qty: 0, unit: 'ks' };
-            bomAgg[key].qty += 1;
-          }
-        });
-        const routeSpan = Math.max(1, stateRef.current.segments.reduce((sum, segment) => sum + (segment.type === 'straight' ? segment.length / 1000 : 0), 0));
-        const target = pos.clone().multiplyScalar(0.5);
-        controls.target.copy(target);
-        camera.position.copy(target.clone().add(new THREE.Vector3(routeSpan * 0.8, routeSpan * 0.7, routeSpan * 1.2)));
-        camera.far = Math.max(1000, routeSpan * 10);
-        camera.updateProjectionMatrix();
-        setBom(Object.values(bomAgg));
+        const needFrame = !route.children.length;
+        clearRoute();
+        const { parts } = buildRouteLayout(stateRef.current.segments);
+        for (const part of parts) {
+          const material = part.role === 'joint' ? joint : (part.segment.pathId && part.segment.pathId !== 'main' ? branchMetal : metal);
+          route.add(new THREE.Mesh(part.geometry, material));
+        }
+        if (route.children.length) rig.reframe(needFrame);
+        else rig.reframe(true);
       };
       rebuildRef.current = rebuild;
 
-      const animate = () => {
+      const animate = (time) => {
         if (disposed) return;
         animFrame = requestAnimationFrame(animate);
-        controls.update();
-        renderer.render(scene, camera);
+        rig.tick(time);
+        renderer.render(scene, rig.camera);
       };
-      animate();
+      animFrame = requestAnimationFrame(animate);
 
       const onResize = () => {
-        const w2 = Math.max(container.clientWidth, 320), h2 = Math.max(container.clientHeight, 360);
+        const w2 = container.clientWidth, h2 = container.clientHeight;
+        if (!w2 || !h2) return;
         renderer.setSize(w2, h2, false);
-        camera.aspect = w2 / h2; camera.updateProjectionMatrix();
+        rig.resize(w2, h2);
       };
+      onResize();
       resizeObserver = new ResizeObserver(onResize);
       resizeObserver.observe(container);
       rebuild();
+      rig.reframe(true);
       setReady(true);
     })();
     return () => {
       disposed = true;
       if (animFrame) cancelAnimationFrame(animFrame);
       resizeObserver?.disconnect();
-      controls?.dispose();
+      rebuildRef.current = () => {};
+      unmountControls?.();
+      rig?.dispose();
+      releaseScene?.();
       if (renderer) { try { renderer.dispose(); renderer.domElement.remove(); } catch {} }
     };
   }, []);
 
-  const addStraight = () => {
-    stateRef.current.segments.push({ type: 'straight', length: Number(segLen), shape, dia: Number(dia), a: Number(a), b: Number(b) });
-    setSegments([...stateRef.current.segments]);
-    setBom(aggregateBom(stateRef.current.segments));
+  const applyProfile = ({ shape: profileShape, dia: diameter, a: width, b: height }) => {
+    if (profileShape !== 'round' && profileShape !== 'rect') return;
+    setShape(profileShape);
+    if (profileShape === 'round') setDia(diameter);
+    else { setA(width); setB(height); }
+  };
+
+  const selectPath = (pathId) => {
+    setActivePath(pathId);
+    const last = stateRef.current.segments.findLast(segment => (segment.pathId || 'main') === pathId);
+    if (last) applyProfile(last);
+    else if (pathId !== 'main') {
+      const parent = stateRef.current.segments.find(segment => segment.type === 'branch' && [`${segment.id}:branch`, `${segment.id}:opposite`].includes(pathId));
+      if (parent) applyProfile({ shape: parent.shape, dia: parent.branchDia, a: parent.branchA, b: parent.branchB });
+    }
+  };
+
+  const appendSegment = (segment) => {
+    const entry = { ...segment, ...(activePath === 'main' ? {} : { pathId: activePath }) };
+    if (entry.type === 'branch') entry.id = globalThis.crypto?.randomUUID?.() ?? `branch-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const next = [...stateRef.current.segments, entry];
+    try { buildRouteLayout(next, { geometry: false }); }
+    catch { setRouteMessage('Tvarovku nelze vložit. Zkontrolujte rozměry, poloměr a vybraný vývod.'); return false; }
+    stateRef.current.segments = next;
+    setSegments(stateRef.current.segments);
+    applyProfile(entry);
+    setRouteMessage('');
     rebuildRef.current();
   };
-  const addTurn = (d) => {
-    stateRef.current.segments.push({ type: 'turn', dir: d, shape, dia: Number(dia), a: Number(a), b: Number(b) });
-    setSegments([...stateRef.current.segments]);
-    setBom(aggregateBom(stateRef.current.segments));
+  const profile = shape === 'round' ? { shape, dia } : { shape, a, b };
+  const validSize = value => Number.isFinite(value) && value > 0 && value <= 100000;
+  const validProfile = (shape === 'round' ? [dia] : [a, b]).every(validSize);
+  const halfBendProfile = (shape === 'round' ? dia : ['left', 'right'].includes(elbowDir) ? a : b) / 2;
+  const addStraight = () => appendSegment({ type: 'straight', length: segLen, ...profile });
+  const undoLast = () => {
+    stateRef.current.segments = stateRef.current.segments.slice(0, -1);
+    setSegments(stateRef.current.segments);
+    const remaining = buildRouteLayout(stateRef.current.segments, { geometry: false }).outlets;
+    selectPath(remaining.some(outlet => outlet.id === activePath) ? activePath : 'main');
+    setRouteMessage('Poslední vložený díl byl odebrán.');
     rebuildRef.current();
   };
-  const reset = () => { stateRef.current.segments = []; setSegments([]); setBom([]); rebuildRef.current(); };
+  const reset = () => { stateRef.current.segments = []; setSegments([]); setActivePath('main'); setRouteMessage(''); rebuildRef.current(); };
 
   const saveRoute = () => {
     try {
@@ -239,7 +237,7 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
           <label className="block text-sm">
             <span className="font-black text-slate-700">Průměr Ø (mm)</span>
             <select value={dia} onChange={(e) => setDia(Number(e.target.value))} className="input">
-              {STANDARD_ROUND_DIAMETERS_MM.map((v) => <option key={v} value={v}>{`Ø ${v}`}</option>)}
+              {(STANDARD_ROUND_DIAMETERS_MM.includes(dia) ? STANDARD_ROUND_DIAMETERS_MM : [...STANDARD_ROUND_DIAMETERS_MM, dia]).map((v) => <option key={v} value={v}>{`Ø ${v}`}</option>)}
             </select>
           </label>
         ) : (
@@ -267,22 +265,49 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
       )}
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <div ref={containerRef} className="h-96 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50" />
+        <div hidden={Boolean(renderError)} className="min-w-0 self-start overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+          <div ref={containerRef} className="h-72 sm:h-96" />
+          <div ref={controlsHost} />
+        </div>
 
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <p className="text-xs font-black uppercase text-slate-500">Editor trasy (turtle)</p>
+          <p className="text-xs font-black uppercase text-slate-500">Editor trasy</p>
+          <label className="mt-2 block text-sm"><span className="font-black text-slate-700">Pokračovat od vývodu</span>
+            <select className="input" value={activePath} onChange={event => selectPath(event.target.value)}>
+              {!outlets.some(outlet => outlet.id === 'main') && <option value="main">Hlavní trasa</option>}
+              {outlets.map(outlet => <option key={outlet.id} value={outlet.id}>{outlet.label}</option>)}
+            </select>
+          </label>
+          <p className="mt-1 text-xs text-slate-600">Po vložení rozbočení vyberte vývod; hlavní trasa zůstává samostatná. Potrubí bočních větví je v náhledu zelenomodré. Při změně průřezu se redukce nevkládá automaticky.</p>
           <label className="mt-2 block text-sm"><span className="font-black text-slate-700">Délka úseku (mm)</span>
             <input type="number" value={segLen} step="100" onChange={(e) => setSegLen(Number(e.target.value))} className="input" /></label>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button onClick={addStraight} className="btn btn-primary">➕ Rovný úsek</button>
-            <button onClick={() => addTurn('left')}  className="btn btn-ghost">⬅ Vlevo</button>
-            <button onClick={() => addTurn('right')} className="btn btn-ghost">➡ Vpravo</button>
-            <button onClick={() => addTurn('up')}    className="btn btn-ghost">⬆ Nahoru</button>
-            <button onClick={() => addTurn('down')}  className="btn btn-ghost">⬇ Dolů</button>
+            <button onClick={addStraight} disabled={!validProfile || !validSize(segLen)} className="btn btn-primary disabled:opacity-50">Přidat rovný úsek</button>
+            <button type="button" onClick={undoLast} disabled={!segments.length} className="btn btn-ghost disabled:opacity-50">Odebrat poslední díl</button>
             <button onClick={reset} className="btn btn-danger">❌ Smazat</button>
             <button onClick={saveRoute} className="btn btn-primary">Uložit trasu</button>
             <button onClick={downloadBom} disabled={!bom.length} className="btn btn-ghost disabled:opacity-50">Stáhnout BOM CSV</button>
           </div>
+          <details className="mt-3 rounded-xl border border-slate-200 p-3">
+            <summary className="cursor-pointer text-sm font-bold text-slate-700">Vlastní koleno podle rozměrů potrubí</summary>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <label className="text-xs font-bold text-slate-700">Úhel kolena
+                <select className="input" value={elbowAngle} onChange={e => setElbowAngle(Number(e.target.value))}>
+                  {[15, 30, 45, 60, 90].map(angle => <option key={angle} value={angle}>{angle}°</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-bold text-slate-700">Poloměr osy (mm)
+                <input className="input" type="number" min="0" max="100000" step="any" value={elbowRadius} onChange={e => setElbowRadius(Number(e.target.value))} />
+              </label>
+              <label className="text-xs font-bold text-slate-700">Rovina ohybu
+                <select className="input" value={elbowDir} onChange={e => setElbowDir(e.target.value)}>
+                  <option value="left">Vlevo</option><option value="right">Vpravo</option><option value="up">Nahoru</option><option value="down">Dolů</option>
+                </select>
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-slate-600">Poloměr měřený po ose musí být větší než {halfBendProfile} mm a nejvýše 100 000 mm.</p>
+            <button type="button" disabled={!validProfile || !validSize(elbowRadius) || elbowRadius <= halfBendProfile} className="btn btn-ghost mt-2 disabled:opacity-50" onClick={() => appendSegment({ type: 'elbow', ...profile, angle: elbowAngle, radius: elbowRadius, dir: elbowDir })}>Přidat vlastní koleno</button>
+          </details>
           {routeMessage && <p role="status" className="mt-2 text-xs font-bold text-emerald-700">{routeMessage}</p>}
 
           <div className="mt-4">
@@ -306,6 +331,8 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
       {!ready && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
         {renderError || '3D náhled není dostupný; editor trasy a výkaz materiálu fungují i bez něj.'}
       </div>}
+
+      <HvacRouteCatalog onAddSegment={appendSegment} />
 
       <style>{`
         .input { width: 100%; border-radius: 0.75rem; border: 1px solid #cbd5e1; padding: 0.5rem 0.75rem; font-size: 0.9rem; }

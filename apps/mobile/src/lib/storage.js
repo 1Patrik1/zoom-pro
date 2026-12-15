@@ -1,5 +1,5 @@
 import { Preferences } from '@capacitor/preferences';
-import { get, set, del, keys as idbKeys } from 'idb-keyval';
+import { get, set, del, update, keys as idbKeys } from 'idb-keyval';
 
 // Preferences pro krátká data (token, user), IDB pro fronty a foto
 export const store = {
@@ -29,8 +29,8 @@ export const queue = {
   async list() {
     const ks = (await idbKeys()).filter((k) => String(k).startsWith('q:'));
     const items = await Promise.all(ks.map(async (k) => ({ key: k, val: await get(k) })));
-    return items.sort((a, b) => (a.val?.ts || 0) - (b.val?.ts || 0));
+    return items.filter(({ val }) => val).sort((a, b) => a.val.ts - b.val.ts);
   },
   async remove(key) { await del(key); },
-  async update(key, patch) { const cur = await get(key); await set(key, { ...cur, ...patch }); }
+  async update(key, patch) { await update(key, (cur) => cur && { ...cur, ...patch }); }
 };

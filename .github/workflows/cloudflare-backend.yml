@@ -1,0 +1,65 @@
+name: Deploy backend preview to Cloudflare Containers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/backend-worker/**'
+      - 'cloudflare/backend.Dockerfile'
+      - 'apps/backend/**'
+      - 'scripts/**'
+      - '[0-9][0-9][0-9]_*.sql'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/cloudflare-backend.yml'
+
+jobs:
+  validate-and-deploy-preview:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/backend-worker/package-lock.json
+      - name: Install Worker tooling
+        working-directory: cloudflare/backend-worker
+        run: npm ci
+      - name: Validate required deployment secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$NEON_DATABASE_URL"
+          test -n "$JWT_SECRET"
+          test -n "$CORS_ORIGIN"
+      - name: Run idempotent schema migrations on Neon
+        working-directory: .
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run db:migrate:all
+      - name: Validate config and proxy syntax
+        working-directory: cloudflare/backend-worker
+        run: |
+          npx wrangler types
+          node --check src/index.js
+      - name: Deploy isolated workers.dev preview
+        working-directory: cloudflare/backend-worker
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CORS_ORIGIN: ${{ secrets.CORS_ORIGIN }}

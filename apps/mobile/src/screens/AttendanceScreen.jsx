@@ -74,7 +74,7 @@ export function AttendanceScreen({ token, user }) {
     <div className="space-y-4">
       <header>
         <h2 className="text-xl font-black">Docházka</h2>
-        <p className="text-xs text-slate-400">GPS ověření proti projektu (radius z projektu).</p>
+        <p className="text-xs text-slate-400">GPS kontrola používá poloměr projektu. Při 0 m se docházka zapisuje ručně a GPS kontrola uzná jen přesnou shodu souřadnic.</p>
       </header>
 
       <section className="card">

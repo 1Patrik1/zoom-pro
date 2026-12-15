@@ -1,27 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { bindViewerTap, createViewerCamera } from '../../apps/frontend/src/viewer/viewerCamera.js';
+import { mountViewerControls } from '../../apps/frontend/src/viewer/viewerControls.js';
 import {
-  Layers,
-  RotateCcw,
   Maximize2,
   Minimize2,
   Camera,
-  Eye,
-  MapPin,
-  Sparkles,
-  AlertTriangle,
-  CheckCircle2,
   Sliders,
-  Move,
-  Grid,
-  Zap,
-  Droplets,
-  Building2,
-  Info,
-  ChevronRight,
   Crosshair,
 } from 'lucide-react';
 import { SiteCollision, CollisionCoordinates3D } from '../types';
+
+const defaultCoordinates = { x: 14.5, y: 8.2, z: 3.2, floor: '2.NP', gridAxis: 'Osa B-4' };
+const noCollisions: SiteCollision[] = [];
+
+function disposeObjects(root: THREE.Object3D) {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  root.traverse(child => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    if (mesh.material) [mesh.material].flat().forEach(material => materials.add(material));
+  });
+  geometries.forEach(geometry => geometry.dispose());
+  materials.forEach(material => {
+    (material as THREE.MeshBasicMaterial).map?.dispose();
+    material.dispose();
+  });
+}
 
 interface Collision3DViewerProps {
   /** The primary collision being inspected or edited */
@@ -48,7 +54,7 @@ interface Collision3DViewerProps {
 
 export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
   selectedCollision,
-  allCollisions = [],
+  allCollisions = noCollisions,
   coordinates,
   photoUrl,
   onCoordinatesChange,
@@ -59,13 +65,10 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
   editable = true,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const animFrameId = useRef<number | null>(null);
+  const controlsHost = useRef<HTMLDivElement>(null);
+  const rigRef = useRef<ReturnType<typeof createViewerCamera> | null>(null);
 
   // Group references for layer toggling & animations
-  const worldGroupRef = useRef<THREE.Group | null>(null);
   const vztGroupRef = useRef<THREE.Group | null>(null);
   const electroGroupRef = useRef<THREE.Group | null>(null);
   const ztiGroupRef = useRef<THREE.Group | null>(null);
@@ -75,30 +78,23 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
   const activeBeaconRef = useRef<THREE.Group | null>(null);
 
   // Current active coordinates state
-  const currentCoords: CollisionCoordinates3D = coordinates || selectedCollision?.coordinates3d || {
-    x: 14.5,
-    y: 8.2,
-    z: 3.2,
-    floor: '2.NP',
-    gridAxis: 'Osa B-4',
-  };
+  const currentCoords = coordinates || selectedCollision?.coordinates3d || defaultCoordinates;
+  const dataRef = useRef({ editable, onCoordinatesChange, onSelectCollision, currentCoords });
+  useEffect(() => { dataRef.current = { editable, onCoordinatesChange, onSelectCollision, currentCoords }; },
+    [editable, onCoordinatesChange, onSelectCollision, currentCoords]);
 
   const currentPhoto = photoUrl || selectedCollision?.photoUrl;
   const currentTrade = selectedCollision?.conflictingTrade || 'ELEKTRO';
   const currentSeverity = selectedCollision?.severity || 'HIGH';
 
   // UI States
-  const [autoRotate, setAutoRotate] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showPhotoBillboard, setShowPhotoBillboard] = useState(true);
-  const [showGrid, setShowGrid] = useState(true);
   const [activeLayerVzt, setActiveLayerVzt] = useState(true);
   const [activeLayerElectro, setActiveLayerElectro] = useState(true);
   const [activeLayerZti, setActiveLayerZti] = useState(true);
   const [activeLayerStructure, setActiveLayerStructure] = useState(true);
-  const [showControlsPanel, setShowControlsPanel] = useState(!compact);
-  const [currentViewPreset, setCurrentViewPreset] = useState<'ISO' | 'TOP' | 'FRONT' | 'SIDE'>('ISO');
-  const [cursorCoordinates, setCursorCoordinates] = useState<{ x: number; y: number } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   // Helper: map trade to hex color
   const getTradeColor = (trade: string) => {
@@ -138,31 +134,24 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
   // Initialize Three.js Scene
   // ---------------------------------------------------------------------------
   useEffect(() => {
-    if (!mountRef.current) return;
+    if (!mountRef.current || !controlsHost.current) return;
     const container = mountRef.current;
-
-    const width = container.clientWidth || 600;
-    const height = container.clientHeight || 450;
 
     // 1. Scene
     const scene = new THREE.Scene();
-    sceneRef.current = scene;
     scene.background = new THREE.Color(0x060913); // Deep architectural blueprint dark
-    scene.fog = new THREE.FogExp2(0x060913, 0.022);
-
-    // 2. Camera
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.set(22, 16, 26);
-    camera.lookAt(12, 2, 8);
-    cameraRef.current = camera;
 
     // 3. Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-    renderer.setSize(width, height);
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    } catch {
+      setUnavailable(true);
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    rendererRef.current = renderer;
 
     container.replaceChildren(renderer.domElement);
 
@@ -183,7 +172,6 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
 
     // 5. World Root Group
     const worldGroup = new THREE.Group();
-    worldGroupRef.current = worldGroup;
     scene.add(worldGroup);
 
     // Layer Groups
@@ -227,7 +215,10 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
     // B. Architectural Coordinate Grid on Floor
     const gridHelper = new THREE.GridHelper(32, 32, 0x0284c7, 0x1e293b);
     gridHelper.position.set(14, 0.01, 9);
-    structGroup.add(gridHelper);
+    scene.add(gridHelper);
+    const axes = new THREE.AxesHelper(2);
+    axes.visible = false;
+    scene.add(axes);
 
     // C. Concrete Columns (Železobetonové sloupy at Osy A, B, C, D / 1, 2, 3, 4)
     const columnGeo = new THREE.BoxGeometry(0.7, 4.5, 0.7);
@@ -354,84 +345,50 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
     // -------------------------------------------------------------------------
     // INTERACTIVE CONTROLS (Orbit, Pan, Zoom, Raycasting)
     // -------------------------------------------------------------------------
-    let isDragging = false;
-    let prevMouse = { x: 0, y: 0 };
-    let spherical = {
-      radius: 35,
-      theta: Math.PI / 4,
-      phi: Math.PI / 3.5,
-    };
-    const target = new THREE.Vector3(14, 2, 8);
-
-    const updateCameraFromSpherical = () => {
-      if (!cameraRef.current) return;
-      spherical.phi = Math.max(0.1, Math.min(Math.PI / 2 - 0.05, spherical.phi));
-      spherical.radius = Math.max(5, Math.min(60, spherical.radius));
-
-      const x = target.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
-      const y = target.y + spherical.radius * Math.cos(spherical.phi);
-      const z = target.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
-
-      cameraRef.current.position.set(x, y, z);
-      cameraRef.current.lookAt(target);
-    };
-
-    updateCameraFromSpherical();
-
-    const handleMouseDown = (e: MouseEvent) => {
-      isDragging = true;
-      prevMouse = { x: e.clientX, y: e.clientY };
-    };
-
-    const handleMouseMove = (e: MouseEvent) => {
-      // Coordinate raycasting for hover display
-      const rect = container.getBoundingClientRect();
-      const mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      const mouseY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), camera);
-
-      const intersects = raycaster.intersectObject(floorMesh);
-      if (intersects.length > 0) {
-        const pt = intersects[0].point;
-        setCursorCoordinates({
-          x: Math.round(pt.x * 10) / 10,
-          y: Math.round(pt.z * 10) / 10,
+    const canvas = renderer.domElement;
+    const rig = createViewerCamera(canvas, {
+      position: [33.35, 23.82, 27.35], target: [14, 2, 8], near: 0.1,
+      bounds: () => {
+        const room = new THREE.Box3().setFromObject(structGroup);
+        const beacon = activeBeaconRef.current;
+        // The project can store coordinates outside this illustrative room slice.
+        // In its compact preview, keep the marker legible rather than framing the empty gap.
+        if (compact && beacon && !room.clone().expandByScalar(2).containsPoint(beacon.position)) {
+          return new THREE.Box3().setFromCenterAndSize(beacon.position, new THREE.Vector3(2, 2, 2));
+        }
+        return new THREE.Box3().setFromObject(worldGroup);
+      },
+      visual: { grid: true, axes: false, wireframe: false },
+      applyVisual: settings => {
+        gridHelper.visible = settings.grid;
+        axes.visible = settings.axes;
+        for (const layer of [structGroup, vztGroup, electroGroup, ztiGroup]) layer.traverse(child => {
+          const material = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+          if (material) material.wireframe = settings.wireframe;
         });
-      }
-
-      if (!isDragging) return;
-      const deltaX = e.clientX - prevMouse.x;
-      const deltaY = e.clientY - prevMouse.y;
-
-      spherical.theta -= deltaX * 0.008;
-      spherical.phi -= deltaY * 0.008;
-
-      updateCameraFromSpherical();
-      prevMouse = { x: e.clientX, y: e.clientY };
-    };
-
-    const handleMouseUp = () => {
-      isDragging = false;
-    };
-
-    const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      spherical.radius += e.deltaY * 0.03;
-      updateCameraFromSpherical();
-    };
-
-    // Click on floor to set coordinates in editable mode
-    const handleClick = (e: MouseEvent) => {
-      if (isDragging) return;
-      const rect = container.getBoundingClientRect();
+      },
+    });
+    rigRef.current = rig;
+    const unmountControls = mountViewerControls(controlsHost.current, canvas, rig, '3D koordinace kolizí');
+    const raycaster = new THREE.Raycaster();
+    const setRay = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
       const mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       const mouseY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      rig.camera.updateMatrixWorld();
+      raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), rig.camera);
+      return true;
+    };
 
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), camera);
-
+    const unbindTap = bindViewerTap(canvas, (e: PointerEvent) => {
+      if (!setRay(e)) return;
+      const { editable, onCoordinatesChange, onSelectCollision, currentCoords } = dataRef.current;
+      if (onSelectCollision) {
+        const pins = markersGroup.children.flatMap(group => group.userData.collision ? group.children : []);
+        const hit = raycaster.intersectObjects(pins, false)[0];
+        if (hit) { onSelectCollision(hit.object.parent!.userData.collision); return; }
+      }
       const intersects = raycaster.intersectObject(floorMesh);
       if (intersects.length > 0 && editable && onCoordinatesChange) {
         const pt = intersects[0].point;
@@ -444,89 +401,30 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
           y: newY,
         });
       }
-    };
-
-    // Touch support for mobile
-    let touchStartDist = 0;
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) {
-        isDragging = true;
-        prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      } else if (e.touches.length === 2) {
-        isDragging = false;
-        touchStartDist = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-      }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length === 1 && isDragging) {
-        const deltaX = e.touches[0].clientX - prevMouse.x;
-        const deltaY = e.touches[0].clientY - prevMouse.y;
-        spherical.theta -= deltaX * 0.008;
-        spherical.phi -= deltaY * 0.008;
-        updateCameraFromSpherical();
-        prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      } else if (e.touches.length === 2 && touchStartDist > 0) {
-        const newDist = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY
-        );
-        const deltaDist = touchStartDist - newDist;
-        spherical.radius += deltaDist * 0.05;
-        updateCameraFromSpherical();
-        touchStartDist = newDist;
-      }
-    };
-
-    const handleTouchEnd = () => {
-      isDragging = false;
-      touchStartDist = 0;
-    };
-
-    container.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    container.addEventListener('wheel', handleWheel, { passive: false });
-    container.addEventListener('click', handleClick);
-
-    container.addEventListener('touchstart', handleTouchStart);
-    window.addEventListener('touchmove', handleTouchMove);
-    window.addEventListener('touchend', handleTouchEnd);
+    });
 
     // -------------------------------------------------------------------------
     // RESIZE OBSERVER (Responsive fluid stage)
     // -------------------------------------------------------------------------
-    const resizeObserver = new ResizeObserver(entries => {
-      for (const entry of entries) {
-        const w = entry.contentRect.width;
-        const h = entry.contentRect.height;
-        if (w > 0 && h > 0 && rendererRef.current && cameraRef.current) {
-          cameraRef.current.aspect = w / h;
-          cameraRef.current.updateProjectionMatrix();
-          rendererRef.current.setSize(w, h);
-        }
-      }
-    });
+    const resize = () => {
+      const w = container.clientWidth, h = container.clientHeight;
+      if (!w || !h) return;
+      rig.resize(w, h);
+      renderer.setSize(w, h, false);
+    };
+    const resizeObserver = new ResizeObserver(resize);
 
     resizeObserver.observe(container);
+    resize();
+    if (compact) rig.reframe(true);
 
     // -------------------------------------------------------------------------
     // ANIMATION LOOP
     // -------------------------------------------------------------------------
-    let clock = new THREE.Clock();
-
-    const animate = () => {
-      animFrameId.current = requestAnimationFrame(animate);
-      const elapsedTime = clock.getElapsedTime();
-
-      // Auto rotation
-      if (autoRotate) {
-        spherical.theta += 0.004;
-        updateCameraFromSpherical();
-      }
+    const animate = (time: number) => {
+      animFrameId = requestAnimationFrame(animate);
+      const elapsedTime = time / 1000;
+      rig.tick(time);
 
       // Beacon pulsing & ring rotation
       if (activeBeaconRef.current) {
@@ -543,29 +441,27 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
       }
 
       // Billboard always faces camera
-      if (photoBillboardRef.current && cameraRef.current) {
-        photoBillboardRef.current.quaternion.copy(cameraRef.current.quaternion);
+      if (photoBillboardRef.current) {
+        photoBillboardRef.current.quaternion.copy(rig.camera.quaternion);
       }
 
-      if (rendererRef.current && sceneRef.current && cameraRef.current) {
-        rendererRef.current.render(sceneRef.current, cameraRef.current);
-      }
+      renderer.render(scene, rig.camera);
     };
 
-    animate();
+    let animFrameId = requestAnimationFrame(animate);
 
     return () => {
-      if (animFrameId.current) cancelAnimationFrame(animFrameId.current);
-      container.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      container.removeEventListener('wheel', handleWheel);
-      container.removeEventListener('click', handleClick);
-      container.removeEventListener('touchstart', handleTouchStart);
-      window.removeEventListener('touchmove', handleTouchMove);
-      window.removeEventListener('touchend', handleTouchEnd);
+      cancelAnimationFrame(animFrameId);
+      unbindTap();
+      unmountControls();
+      rig.dispose();
       resizeObserver.disconnect();
+      worldGroup.remove(markersGroup); // The marker effect owns its objects and texture lifetime.
+      disposeObjects(scene);
       renderer.dispose();
+      canvas.remove();
+      markersGroupRef.current = null;
+      rigRef.current = null;
     };
   }, []);
 
@@ -573,9 +469,9 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
   // UPDATE COLLISION MARKERS & PHOTO BILLBOARD IN 3D
   // ---------------------------------------------------------------------------
   useEffect(() => {
-    if (!markersGroupRef.current || !sceneRef.current) return;
+    if (!markersGroupRef.current) return;
     const group = markersGroupRef.current;
-    group.clear();
+    let stale = false;
 
     const posX = currentCoords.x ?? 14.5;
     const posY = currentCoords.z ?? 3.2; // 3D Y is height
@@ -660,6 +556,7 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
       loader.load(
         currentPhoto,
         texture => {
+          if (stale) { texture.dispose(); return; }
           texture.generateMipmaps = true;
           texture.minFilter = THREE.LinearMipmapLinearFilter;
 
@@ -713,6 +610,7 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
       const otherZ = col.coordinates3d.y;
 
       const pinGroup = new THREE.Group();
+      pinGroup.userData.collision = col;
       pinGroup.position.set(otherX, otherY, otherZ);
 
       const pinGeo = new THREE.ConeGeometry(0.2, 0.6, 12);
@@ -725,6 +623,14 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
 
       group.add(pinGroup);
     });
+    rigRef.current?.reframe();
+    return () => {
+      stale = true;
+      activeBeaconRef.current = null;
+      photoBillboardRef.current = null;
+      disposeObjects(group);
+      group.clear();
+    };
   }, [currentCoords, currentPhoto, currentTrade, currentSeverity, showPhotoBillboard, allCollisions, selectedCollision]);
 
   // ---------------------------------------------------------------------------
@@ -746,48 +652,14 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
     if (structureGroupRef.current) structureGroupRef.current.visible = activeLayerStructure;
   }, [activeLayerStructure]);
 
-  // ---------------------------------------------------------------------------
-  // VIEW PRESETS
-  // ---------------------------------------------------------------------------
-  const applyViewPreset = (preset: 'ISO' | 'TOP' | 'FRONT' | 'SIDE') => {
-    if (!cameraRef.current) return;
-    setCurrentViewPreset(preset);
-    const target = new THREE.Vector3(14, 2, 8);
-
-    switch (preset) {
-      case 'ISO':
-        cameraRef.current.position.set(24, 18, 24);
-        break;
-      case 'TOP':
-        cameraRef.current.position.set(14, 34, 8);
-        break;
-      case 'FRONT':
-        cameraRef.current.position.set(14, 3, 30);
-        break;
-      case 'SIDE':
-        cameraRef.current.position.set(36, 3, 8);
-        break;
-    }
-    cameraRef.current.lookAt(target);
-  };
-
-  const handleResetCamera = () => {
-    applyViewPreset('ISO');
-    setAutoRotate(false);
-  };
-
   return (
     <div
-      className={`relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 flex flex-col ${
-        isFullscreen ? 'fixed inset-4 z-50 shadow-2xl border-cyan-500' : ''
+      className={`rounded-2xl border border-slate-800 bg-slate-950 flex flex-col ${
+        isFullscreen ? 'fixed inset-4 z-50 overflow-auto shadow-2xl border-cyan-500' : 'relative overflow-hidden'
       }`}
-      style={{ height: isFullscreen ? 'calc(100vh - 32px)' : height }}
+      onKeyDown={event => { if (event.key === 'Escape' && isFullscreen) { event.stopPropagation(); setIsFullscreen(false); } }}
     >
-      {/* 3D WebGL Canvas Container */}
-      <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing relative" />
-
-      {/* Top Header HUD Bar */}
-      <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-2">
         {/* Title & Collision Tag */}
         <div className="flex items-center space-x-2 bg-slate-950/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/80 shadow-lg pointer-events-auto">
           <div className="p-1 rounded-lg bg-rose-500/20 text-rose-400">
@@ -809,95 +681,48 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
         </div>
 
         {/* Action HUD Toolbar */}
-        <div className="flex items-center space-x-1.5 bg-slate-950/85 backdrop-blur-md p-1.5 rounded-xl border border-slate-700/80 shadow-lg pointer-events-auto">
-          {/* Preset Buttons */}
-          <button
-            type="button"
-            onClick={() => applyViewPreset('ISO')}
-            className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all ${
-              currentViewPreset === 'ISO' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            3D Iso
-          </button>
-          <button
-            type="button"
-            onClick={() => applyViewPreset('TOP')}
-            className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all ${
-              currentViewPreset === 'TOP' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            Půdorys
-          </button>
-          <button
-            type="button"
-            onClick={() => applyViewPreset('FRONT')}
-            className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-all ${
-              currentViewPreset === 'FRONT' ? 'bg-cyan-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            Řez
-          </button>
-
-          <div className="w-[1px] h-4 bg-slate-700 mx-0.5" />
-
-          {/* Auto Rotate */}
-          <button
-            type="button"
-            onClick={() => setAutoRotate(!autoRotate)}
-            className={`p-1.5 rounded-lg text-xs transition-all ${
-              autoRotate ? 'bg-amber-500/20 text-amber-300 border border-amber-500/50' : 'text-slate-400 hover:bg-slate-800'
-            }`}
-            title="Auto-rotace scény"
-          >
-            <RotateCcw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
-          </button>
-
+        <div className="flex items-center gap-2 text-xs text-slate-200">
           {/* Photo Billboard Toggle */}
           {currentPhoto && (
             <button
               type="button"
               onClick={() => setShowPhotoBillboard(!showPhotoBillboard)}
-              className={`p-1.5 rounded-lg text-xs transition-all ${
+              aria-pressed={showPhotoBillboard}
+              className={`min-h-11 px-2 rounded-lg flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                 showPhotoBillboard
                   ? 'bg-purple-500/20 text-purple-300 border border-purple-500/50'
                   : 'text-slate-500 hover:bg-slate-800'
               }`}
               title="Přepnout 3D zobrazení fotky v prostoru"
             >
-              <Camera className="w-3.5 h-3.5" />
+              <Camera aria-hidden="true" className="w-3.5 h-3.5" /> Foto ve scéně
             </button>
           )}
-
-          {/* Reset Camera */}
-          <button
-            type="button"
-            onClick={handleResetCamera}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-            title="Resetovat pohled"
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-          </button>
 
           {/* Fullscreen Toggle */}
           <button
             type="button"
             onClick={() => setIsFullscreen(!isFullscreen)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-            title={isFullscreen ? 'Zmenšit' : 'Celá obrazovka'}
+            className="min-h-11 px-2 rounded-lg flex items-center gap-1 hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
-            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isFullscreen ? <Minimize2 aria-hidden="true" className="w-3.5 h-3.5" /> : <Maximize2 aria-hidden="true" className="w-3.5 h-3.5" />}
+            {isFullscreen ? 'Zmenšit' : 'Celá obrazovka'}
           </button>
         </div>
       </div>
 
+      <div ref={mountRef} className="w-full shrink-0" style={{ height: unavailable ? 0 : isFullscreen ? '65dvh' : height }} />
+      {unavailable && <p role="status" className="p-3 text-sm text-slate-200">WebGL není dostupné. Souřadnice lze nadále upravit pomocí formuláře.</p>}
+      <div ref={controlsHost} />
+
       {/* Layer Visibility Pills Overlay (Bottom Left) */}
-      <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-1.5 bg-slate-950/85 backdrop-blur-md p-1.5 rounded-xl border border-slate-800 text-[10px] font-mono z-10 shadow-lg">
+      <div className="flex flex-wrap items-center gap-1.5 p-2 bg-slate-950 border-t border-slate-800 text-xs">
         <span className="text-slate-500 px-1 font-bold">Vrstvy:</span>
         <button
           type="button"
           onClick={() => setActiveLayerVzt(!activeLayerVzt)}
-          className={`px-2 py-0.5 rounded-md flex items-center space-x-1 border transition-all ${
+          aria-pressed={activeLayerVzt}
+          className={`min-h-11 px-2 rounded-md flex items-center space-x-1 border transition-all ${
             activeLayerVzt
               ? 'bg-slate-800 text-cyan-300 border-cyan-500/50'
               : 'bg-slate-900/50 text-slate-500 border-slate-800'
@@ -910,7 +735,8 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
         <button
           type="button"
           onClick={() => setActiveLayerElectro(!activeLayerElectro)}
-          className={`px-2 py-0.5 rounded-md flex items-center space-x-1 border transition-all ${
+          aria-pressed={activeLayerElectro}
+          className={`min-h-11 px-2 rounded-md flex items-center space-x-1 border transition-all ${
             activeLayerElectro
               ? 'bg-slate-800 text-amber-300 border-amber-500/50'
               : 'bg-slate-900/50 text-slate-500 border-slate-800'
@@ -923,7 +749,8 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
         <button
           type="button"
           onClick={() => setActiveLayerZti(!activeLayerZti)}
-          className={`px-2 py-0.5 rounded-md flex items-center space-x-1 border transition-all ${
+          aria-pressed={activeLayerZti}
+          className={`min-h-11 px-2 rounded-md flex items-center space-x-1 border transition-all ${
             activeLayerZti
               ? 'bg-slate-800 text-blue-300 border-blue-500/50'
               : 'bg-slate-900/50 text-slate-500 border-slate-800'
@@ -936,7 +763,8 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
         <button
           type="button"
           onClick={() => setActiveLayerStructure(!activeLayerStructure)}
-          className={`px-2 py-0.5 rounded-md flex items-center space-x-1 border transition-all ${
+          aria-pressed={activeLayerStructure}
+          className={`min-h-11 px-2 rounded-md flex items-center space-x-1 border transition-all ${
             activeLayerStructure
               ? 'bg-slate-800 text-slate-200 border-slate-600'
               : 'bg-slate-900/50 text-slate-500 border-slate-800'
@@ -949,11 +777,11 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
 
       {/* Floating Photo Preview Widget (Bottom Right) */}
       {currentPhoto && (
-        <div className="absolute bottom-3 right-3 z-10">
+        <div className="px-2 pb-2">
           <div className="p-1.5 bg-slate-900/90 backdrop-blur-md rounded-xl border border-slate-700 shadow-xl flex items-center space-x-2">
             <img
               src={currentPhoto}
-              alt="Collision thumbnail"
+              alt="Náhled fotografie kolize"
               onClick={() => onOpenPhotoLightbox && onOpenPhotoLightbox(currentPhoto, selectedCollision?.title || 'Foto kolize')}
               className="w-12 h-12 object-cover rounded-lg border border-slate-600 cursor-pointer hover:opacity-80 transition-all"
             />
@@ -974,7 +802,8 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
 
       {/* Coordinate & Sliders Drawer (If editable) */}
       {editable && onCoordinatesChange && (
-        <div className="absolute top-16 right-3 bg-slate-950/90 backdrop-blur-md p-3 rounded-2xl border border-slate-800 shadow-2xl w-64 space-y-2.5 text-xs z-10">
+        <details open={!compact} className="bg-slate-950 p-3 border-t border-slate-800 space-y-2.5 text-xs text-slate-200">
+          <summary className="cursor-pointer min-h-11 py-3 font-bold">Upravit souřadnice kolize</summary>
           <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
             <span className="font-bold text-slate-200 flex items-center space-x-1">
               <Sliders className="w-3.5 h-3.5 text-cyan-400" />
@@ -992,6 +821,7 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
               </div>
               <input
                 type="range"
+                aria-label="Osa X (délka)"
                 min="1"
                 max="28"
                 step="0.1"
@@ -1008,6 +838,7 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
               </div>
               <input
                 type="range"
+                aria-label="Osa Y (hloubka)"
                 min="1"
                 max="18"
                 step="0.1"
@@ -1024,6 +855,7 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
               </div>
               <input
                 type="range"
+                aria-label="Výška Z od podlahy"
                 min="0.5"
                 max="4.2"
                 step="0.1"
@@ -1068,7 +900,7 @@ export const Collision3DViewer: React.FC<Collision3DViewerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </details>
       )}
     </div>
   );

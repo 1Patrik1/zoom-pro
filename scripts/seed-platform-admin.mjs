@@ -18,7 +18,16 @@ const client = new Client({ connectionString: process.env.DATABASE_URL });
 try {
   await client.connect();
   const found = await client.query('SELECT id, password FROM "User" WHERE email = $1 LIMIT 1', [EMAIL]);
-  if (!found.rows.length) throw new Error('Platform admin is missing. Run the platform SQL seed first.');
+  if (!found.rows.length) {
+    const existingAdmin = await client.query(
+      'SELECT email FROM "User" WHERE role = $1 AND "isApproved" = TRUE ORDER BY "createdAt" LIMIT 1',
+      ['SUPERADMIN']
+    );
+    if (!existingAdmin.rows.length) throw new Error('Platform admin is missing. Run the platform SQL seed first.');
+    console.log(`Existing SUPERADMIN account preserved (${existingAdmin.rows[0].email}); no account or password was changed.`);
+    await client.end();
+    process.exit(0);
+  }
 
   const user = found.rows[0];
   if (![PLACEHOLDER_HASH, LEGACY_PUBLIC_HASH].includes(user.password)) {

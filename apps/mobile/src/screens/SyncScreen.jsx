@@ -8,16 +8,21 @@ export function SyncScreen({ online }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
-  const load = async () => setItems(await queue.list());
+  const load = async () => setItems(await api.visibleQueue());
   useEffect(() => { load(); }, []);
 
   const syncAll = async () => {
     if (!online) { setMsg('Nejsi online.'); return; }
     setBusy(true); setMsg('');
-    const res = await api.syncQueue(({ ok, fail, total }) => setMsg(`${ok}/${total} odesláno, ${fail} chyb`));
-    setMsg(`Hotovo: ${res.ok} OK, ${res.fail} chyb`);
-    setBusy(false);
-    load();
+    try {
+      const res = await api.syncQueue(({ ok, fail, total }) => setMsg(`${ok}/${total} odesláno, ${fail} chyb`));
+      setMsg(`Hotovo: ${res.ok} OK, ${res.fail} chyb`);
+    } catch (error) {
+      setMsg(error.message);
+    } finally {
+      setBusy(false);
+      await load();
+    }
   };
 
   const removeOne = async (key) => { await queue.remove(key); load(); };

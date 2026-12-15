@@ -14,7 +14,7 @@ const EMPTY_FORM = {
   plannedStart: '',
   plannedEnd: '',
   shiftStart: '07:00',
-  shiftEnd: '18:00',
+  shiftEnd: '15:30',
   gpsMode: 'MANUAL',
   locationNote: ''
 };
@@ -49,7 +49,7 @@ function projectToForm(project) {
     plannedStart: formatDateTimeLocal(project.plannedStart),
     plannedEnd: formatDateTimeLocal(project.plannedEnd),
     shiftStart: project.shiftStart || '07:00',
-    shiftEnd: project.shiftEnd || '18:00',
+    shiftEnd: project.shiftEnd || '15:30',
     gpsMode: project.gpsMode || 'MANUAL',
     locationNote: project.locationNote || ''
   };
@@ -69,7 +69,6 @@ function toPayload(form) {
     address: form.address.trim() || null,
     lat: parseNumber(form.lat),
     lng: parseNumber(form.lng),
-    radius: parseNumber(form.radius) ?? 100,
     budget: parseNumber(form.budget),
     status: form.status.trim() || 'ACTIVE',
     plannedStart: form.plannedStart || null,
@@ -150,6 +149,7 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
   const [geoError, setGeoError] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
+  const [radiusError, setRadiusError] = useState('');
 
   const projects = db.projects || [];
   const users = db.users || [];
@@ -157,6 +157,8 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
 
   const selectedProject = useMemo(() => projects.find((project) => project.id === activeProject) || null, [projects, activeProject]);
   const activeAssignments = useMemo(() => assignments.filter((item) => item.projectId === activeProject), [assignments, activeProject]);
+  const radius = parseNumber(form.radius);
+  const keepsLegacyRadius = radius !== null && radius > 1000 && radius === parseNumber(selectedProject?.radius);
 
   useEffect(() => {
     if ((!activeProject || !projects.some((project) => project.id === activeProject)) && projects.length && !isCreatingNew) {
@@ -168,6 +170,7 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
     setForm(projectToForm(selectedProject));
     setDeviation(EMPTY_DEVIATION);
     setSaveMessage('');
+    setRadiusError('');
   }, [selectedProject]);
 
   const deviationResult = useMemo(() => {
@@ -178,16 +181,18 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
     const actualLng = parseNumber(deviation.lng);
     if ([projectLat, projectLng, actualLat, actualLng].some((value) => value === null)) return null;
     const distanceMeters = haversineDistanceMeters(projectLat, projectLng, actualLat, actualLng);
-    const allowedMeters = parseNumber(form.radius) ?? 0;
+    if (radius === null || radius < 0 || (radius > 1000 && !keepsLegacyRadius)) return null;
+    const allowedMeters = radius;
     return {
       distanceMeters,
       allowedMeters,
-      isInside: distanceMeters <= allowedMeters
+      isInside: allowedMeters === 0 ? projectLat === actualLat && projectLng === actualLng : distanceMeters <= allowedMeters
     };
-  }, [form.lat, form.lng, form.radius, deviation.lat, deviation.lng, selectedProject]);
+  }, [form.lat, form.lng, radius, keepsLegacyRadius, deviation.lat, deviation.lng, selectedProject]);
 
   function updateFormField(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
+    if (key === 'radius') setRadiusError('');
   }
 
   async function fillLocationIntoProject() {
@@ -261,7 +266,14 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
   async function handleProjectSubmit(event) {
     event.preventDefault();
     setSaveMessage('');
+    if (radius === null || radius < 0 || (radius > 1000 && !keepsLegacyRadius)) {
+      setRadiusError('Zadejte poloměr od 0 do 1000 m včetně.');
+      return;
+    }
+    setRadiusError('');
     const payload = toPayload(form);
+    // Omit an unchanged legacy radius; the API preserves the stored value.
+    if (!keepsLegacyRadius) payload.radius = radius;
     if (!payload.name) return;
     if (selectedProject) {
       await onUpdateProject({ projectId: selectedProject.id, ...payload });
@@ -369,8 +381,11 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
 
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
               <label className="space-y-1 text-sm text-slate-300">
-                <span>Odchylka od stavby / tolerance v metrech</span>
-                <input value={form.radius} onChange={(event) => updateFormField('radius', event.target.value)} placeholder="100" className="w-full rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white outline-none" />
+                <span>Poloměr GPS docházky (m)</span>
+                <input type="number" min="0" max={keepsLegacyRadius ? radius : 1000} step="any" required
+                  value={form.radius} onChange={(event) => updateFormField('radius', event.target.value)}
+                  aria-describedby="project-radius-help" aria-invalid={Boolean(radiusError)}
+                  className="w-full rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white outline-none" />
               </label>
               <label className="space-y-1 text-sm text-slate-300">
                 <span>Zdroj GPS</span>
@@ -381,6 +396,9 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
                 </select>
               </label>
             </div>
+            <p id="project-radius-help" className="text-xs text-slate-400">0–1000 m včetně. Při 0 m je automatická GPS docházka vypnutá; ruční GPS kontrola uzná jen přesnou shodu souřadnic. U kladných hodnot pod 200 m nemusí telefon změnu polohy spolehlivě zaznamenat.</p>
+            {keepsLegacyRadius && <p className="text-xs text-amber-400">Dříve uložených {radius} m zůstane beze změny. Nový poloměr musí být nejvýše 1000 m.</p>}
+            {radiusError && <p role="alert" className="text-sm text-rose-400">{radiusError}</p>}
 
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
               <label className="space-y-1 text-sm text-slate-300">
@@ -403,7 +421,7 @@ export function ProjectsPage({ user, db, onCreateProject, onUpdateProject, onDel
                 <input type="time" value={form.shiftEnd} onChange={(event) => updateFormField('shiftEnd', event.target.value)} className="w-full rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3 text-white outline-none" />
               </label>
             </div>
-            <p className="text-xs text-slate-400">Povinná pauza se určí automaticky: 30 minut při směně kratší než 8 hodin, 60 minut při směně 8 hodin a delší. GPS kontrola je plánována pouze mezi 7:00 a 18:00.</p>
+            <p className="text-xs text-slate-400">Plánovaná přestávka: 30 minut při směně do 9 hodin včetně, 60 minut při delší směně. Stejný čas začátku a konce znamená celodenní směnu. Automatická GPS docházka se řídí nastaveným časem směny.</p>
 
             <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
               <label className="space-y-1 text-sm text-slate-300">

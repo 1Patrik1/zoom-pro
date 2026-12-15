@@ -2,7 +2,7 @@ import { attendanceRepo } from '../repositories/attendance.repo.js';
 import { HttpError } from '../utils/http-error.js';
 
 function toNumber(value) {
-  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -58,18 +58,32 @@ export const attendanceService = {
       projectRadiusSnapshot = toNumber(project.radius) ?? 100;
       projectAddressSnapshot = project.address || null;
 
-      if (lat === null || lng === null) {
+      const projectLat = toNumber(project.lat);
+      const projectLng = toNumber(project.lng);
+      if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
         geoStatus = 'NO_GPS';
-      } else if (project.lat === null || project.lng === null || project.lat === undefined || project.lng === undefined) {
+      } else if (projectLat === null || projectLng === null || Math.abs(projectLat) > 90 || Math.abs(projectLng) > 180) {
         geoStatus = 'PROJECT_WITHOUT_GPS';
       } else {
-        distanceFromProjectM = Number(haversineDistanceMeters(lat, lng, Number(project.lat), Number(project.lng)).toFixed(2));
-        withinProjectRadius = distanceFromProjectM <= projectRadiusSnapshot;
+        const distance = haversineDistanceMeters(lat, lng, projectLat, projectLng);
+        distanceFromProjectM = Number(distance.toFixed(2));
+        withinProjectRadius = projectRadiusSnapshot === 0
+          ? lat === projectLat && lng === projectLng
+          : distance <= projectRadiusSnapshot;
         geoStatus = withinProjectRadius ? 'OK' : 'OUT_OF_RADIUS';
       }
     }
 
-    const noteParts = [payload.note?.trim()].filter(Boolean);
+    const note = payload.note?.trim();
+    // A queued/native arrival must still satisfy the currently saved radius.
+    // Do not block exits or change the existing manual attendance flow.
+    if (payload.type === 'PRICHOD' && note === 'geofence:auto'
+      && (projectRadiusSnapshot === 0 || withinProjectRadius !== true)) {
+      throw new HttpError(409, projectRadiusSnapshot === 0
+        ? 'Automatická GPS docházka je pro projekt s poloměrem 0 m vypnutá.'
+        : 'Automatický příchod vyžaduje GPS polohu v aktuálním poloměru projektu.');
+    }
+    const noteParts = [note].filter(Boolean);
     if (projectId && distanceFromProjectM !== null) noteParts.push(`Odchylka ${distanceFromProjectM} m`);
 
     const result = await attendanceRepo.create({

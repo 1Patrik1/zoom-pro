@@ -2,8 +2,11 @@ import { projectsRepo } from '../repositories/projects.repo.js';
 import { HttpError } from '../utils/http-error.js';
 import { query } from '../config/db.js';
 import { notificationsService } from './notifications.service.js';
+import { parseProjectRadius, PROJECT_RADIUS_ERROR } from '../validators/project-radius.js';
 
 const MANAGER_ROLES = ['SUPERADMIN', 'REDITEL', 'VEDOUCI'];
+const DEFAULT_SHIFT_START = '07:00';
+const DEFAULT_SHIFT_END = '15:30';
 
 function ensureProjectManager(user, message) {
   if (!MANAGER_ROLES.includes(user.role)) throw new HttpError(403, message);
@@ -27,10 +30,15 @@ function requiredBreakMinutes(start, end) {
     return hours * 60 + mins;
   };
   const duration = (minutes(end) - minutes(start) + 1440) % 1440;
-  return duration >= 8 * 60 ? 60 : 30;
+  // The mobile scheduler interprets identical times as an all-day shift.
+  return (duration || 1440) > 9 * 60 ? 60 : 30;
 }
 
-function sanitizeProjectPayload(payload) {
+function sanitizeProjectPayload(payload, { defaultRadius }) {
+  const shiftStart = payload.shiftStart || DEFAULT_SHIFT_START;
+  const shiftEnd = payload.shiftEnd || DEFAULT_SHIFT_END;
+  const radius = payload.radius === undefined ? defaultRadius : parseProjectRadius(payload.radius);
+  if (payload.radius !== undefined && radius === null) throw new HttpError(400, PROJECT_RADIUS_ERROR);
   return {
     name: payload.name?.trim(),
     code: payload.code?.trim() || null,
@@ -38,14 +46,14 @@ function sanitizeProjectPayload(payload) {
     address: payload.address?.trim() || null,
     lat: sanitizeNumber(payload.lat),
     lng: sanitizeNumber(payload.lng),
-    radius: sanitizeNumber(payload.radius) ?? 100,
+    radius,
     budget: sanitizeNumber(payload.budget),
     status: payload.status?.trim() || 'ACTIVE',
     plannedStart: sanitizeDate(payload.plannedStart),
     plannedEnd: sanitizeDate(payload.plannedEnd),
-    shiftStart: payload.shiftStart || "07:00",
-    shiftEnd: payload.shiftEnd || "18:00",
-    breakMinutes: requiredBreakMinutes(payload.shiftStart || "07:00", payload.shiftEnd || "18:00"),
+    shiftStart,
+    shiftEnd,
+    breakMinutes: requiredBreakMinutes(shiftStart, shiftEnd),
     gpsMode: payload.gpsMode?.trim() || 'MANUAL',
     locationNote: payload.locationNote?.trim() || null,
     locationUpdatedAt: payload.lat !== undefined || payload.lng !== undefined || payload.address !== undefined ? new Date().toISOString() : null
@@ -64,13 +72,13 @@ function sanitizeAttachments(attachments) {
 export const projectsService = {
   async create(user, payload) {
     ensureProjectManager(user, 'Nemáte oprávnění zakládat projekty');
-    const result = await projectsRepo.create(user.companyId, sanitizeProjectPayload(payload));
+    const result = await projectsRepo.create(user.companyId, sanitizeProjectPayload(payload, { defaultRadius: 100 }));
     return result.rows[0];
   },
 
   async update(user, payload) {
     ensureProjectManager(user, 'Nemáte oprávnění upravovat projekty');
-    const result = await projectsRepo.update(payload.projectId, user.companyId, sanitizeProjectPayload(payload));
+    const result = await projectsRepo.update(payload.projectId, user.companyId, sanitizeProjectPayload(payload, { defaultRadius: null }));
     if (!result.rows[0]) throw new HttpError(404, 'Projekt nebyl nalezen');
     return result.rows[0];
   },

@@ -1,5 +1,5 @@
-// Zoom Pro — jednoduchý service worker (PWA)
-const CACHE = 'zoom-pro-v1';
+// Zoom Pro PWA service worker
+const CACHE = 'zoom-pro-v2-react-runtime';
 const ASSETS = [
   '/',
   '/index.html',
@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put('/index.html', copy));
@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     caches.match(event.request).then((cached) => {
-      const fetched = fetch(event.request)
+      const fetched = fetch(event.request, { cache: 'no-store' })
         .then((res) => {
           if (res.ok) {
             const copy = res.clone();

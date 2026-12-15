@@ -1,12 +1,30 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath } from 'node:url';
+
+const frontendRoot = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
+  resolve: {
+    dedupe: ['react', 'react-dom'],
+    alias: [
+      { find: /^react$/, replacement: `${frontendRoot}node_modules/react/index.js` },
+      { find: /^react\/jsx-runtime$/, replacement: `${frontendRoot}node_modules/react/jsx-runtime.js` },
+      { find: /^react\/jsx-dev-runtime$/, replacement: `${frontendRoot}node_modules/react/jsx-dev-runtime.js` },
+      { find: /^react-dom$/, replacement: `${frontendRoot}node_modules/react-dom/index.js` },
+      { find: /^react-dom\/client$/, replacement: `${frontendRoot}node_modules/react-dom/client.js` },
+      { find: /^three$/, replacement: `${frontendRoot}node_modules/three/build/three.module.js` },
+      { find: /^lucide-react$/, replacement: `${frontendRoot}node_modules/lucide-react/dist/esm/lucide-react.mjs` },
+      { find: '@zoom-pro-root/Vzt3DViewer', replacement: fileURLToPath(new URL('../../src/components/Vzt3DViewer.tsx', import.meta.url)) },
+      { find: '@zoom-pro-root/Collision3DViewer', replacement: fileURLToPath(new URL('../../src/components/Collision3DViewer.tsx', import.meta.url)) },
+    ],
+  },
   test: {
     environment: "jsdom",
     globals: true
   },
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     host: '0.0.0.0',
     port: 5173,

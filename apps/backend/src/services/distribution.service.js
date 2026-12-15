@@ -275,8 +275,15 @@ async function createPO(companyId, user, payload) {
   });
 }
 async function approvePO(companyId, user, id) {
-  const result = await query(`UPDATE "PurchaseOrder" SET status='APPROVED', "approvedBy"=$1 WHERE id=$2 AND "companyId"=$3 RETURNING *`, [user.id, id, companyId]);
-  return result.rows[0] || null;
+  const result = await query(
+    `UPDATE "PurchaseOrder" SET status='APPROVED', "approvedBy"=$1
+      WHERE id=$2 AND "companyId"=$3 AND status IN ('DRAFT', 'PENDING') RETURNING *`,
+    [user.id, id, companyId],
+  );
+  if (result.rows[0]) return result.rows[0];
+  const found = await query('SELECT id FROM "PurchaseOrder" WHERE id=$1 AND "companyId"=$2', [id, companyId]);
+  if (!found.rows.length) throw new HttpError(404, 'PO nenalezena.');
+  throw new HttpError(409, 'Objednávku v tomto stavu již nelze schválit.');
 }
 async function getPO(companyId, id) {
   const poResult = await query(
@@ -290,13 +297,13 @@ async function getPO(companyId, id) {
   const po = poResult.rows[0];
   if (!po) throw new HttpError(404, 'PO nenalezena.');
   const linesResult = await query(
-    `SELECT l.*, ci.sku, ci.name, ci.unit
+    `SELECT l.*, (l.qty::text::numeric - l."receivedQty") AS "remainingQty", ci.sku, ci.name, ci.unit
        FROM "PurchaseOrderLine" l
        JOIN "CatalogItem" ci ON ci.id = l."catalogItemId" AND ci."companyId" = $2
       WHERE l."poId" = $1 ORDER BY ci.name ASC`,
     [id, companyId]
   );
-  return { po, lines: linesResult.rows };
+  return { po, lines: [...linesResult.rows] };
 }
 
 async function createPOFromQuote(companyId, user, rfqId, supplierId) {
@@ -368,82 +375,115 @@ async function createPOFromQuote(companyId, user, rfqId, supplierId) {
 }
 
 async function receivePO(companyId, user, id, lines) {
+  // Only an omitted lines field means legacy full receipt. An explicit delivery
+  // must include at least one positive quantity and never fills omitted rows.
+  if (lines !== undefined && (!Array.isArray(lines) || lines.length === 0)) {
+    throw new HttpError(400, 'Zadejte alespoň jednu položku příjmu.');
+  }
+
   return withTransaction(async (client) => {
     const poCheck = await client.query('SELECT * FROM "PurchaseOrder" WHERE id = $1 AND "companyId" = $2 FOR UPDATE', [id, companyId]);
     const existing = poCheck.rows[0];
     if (!existing) throw new HttpError(404, 'PO nenalezena.');
-    if (['RECEIVED', 'CANCELLED'].includes(existing.status)) throw new HttpError(400, `PO je ve stavu ${existing.status} — příjem už není možný.`);
+    if (!['APPROVED', 'SENT', 'CONFIRMED', 'SHIPPED', 'PARTIALLY_RECEIVED'].includes(existing.status)) {
+      throw new HttpError(400, `PO je ve stavu ${existing.status} — příjem není možný.`);
+    }
 
     const lineResult = await client.query(
-      `SELECT l.*, ci.sku, ci.name, ci.unit
+      `SELECT l.*, (l.qty::text::numeric - l."receivedQty") AS "remainingQty", ci.sku, ci.name, ci.unit
          FROM "PurchaseOrderLine" l
-         JOIN "CatalogItem" ci ON ci.id = l."catalogItemId" AND ci."companyId" = $2
-        WHERE l."poId" = $1`,
+         LEFT JOIN "CatalogItem" ci ON ci.id = l."catalogItemId" AND ci."companyId" = $2
+        WHERE l."poId" = $1 ORDER BY l.id FOR UPDATE OF l`,
       [id, companyId]
     );
     const poLines = lineResult.rows;
-    if (!poLines.length) throw new HttpError(400, 'Objednávka nemá platné položky.');
+    if (!poLines.length || poLines.some((line) => !line.sku || !Number.isFinite(line.qty) || line.qty <= 0)) {
+      throw new HttpError(400, 'Objednávka nemá platné položky nebo obsahuje neplatný řádek.');
+    }
 
-    const requestedLines = Array.isArray(lines) ? lines : [];
-    const seenIds = new Set();
-    for (const line of requestedLines) {
-      const itemId = String(line?.catalogItemId || '');
-      const qty = Number(line?.qty);
-      if (!itemId || seenIds.has(itemId) || !Number.isFinite(qty) || qty <= 0) {
+    const selected = new Map();
+    const byId = new Map(poLines.map((line) => [line.id, line]));
+    const byCatalog = new Map();
+    for (const line of poLines) {
+      // A catalog item can appear on multiple PO lines; only lineId disambiguates.
+      byCatalog.set(line.catalogItemId, byCatalog.has(line.catalogItemId) ? null : line);
+    }
+    for (const entry of lines ?? []) {
+      const target = entry?.lineId !== undefined ? byId.get(entry.lineId) : byCatalog.get(entry?.catalogItemId);
+      const qty = entry?.qty;
+      const decimal = ['number', 'string'].includes(typeof qty) ? String(qty).trim() : '';
+      if (!target || selected.has(target.id) ||
+          (entry.catalogItemId !== undefined && entry.catalogItemId !== target.catalogItemId) ||
+          decimal.length > 128 || !/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d{1,3})?$/i.test(decimal) ||
+          !Number.isFinite(Number(decimal)) || Number(decimal) <= 0) {
         throw new HttpError(400, 'Příjem obsahuje neplatnou nebo duplicitní položku či množství.');
       }
-      seenIds.add(itemId);
+      selected.set(target.id, decimal);
     }
-    const orderedIds = new Set(poLines.map((line) => String(line.catalogItemId)));
-    if (requestedLines.some((line) => !orderedIds.has(String(line.catalogItemId)))) {
-      throw new HttpError(400, 'Příjem obsahuje položku, která není součástí této objednávky.');
-    }
-    const byItem = new Map(requestedLines.map((l) => [String(l.catalogItemId), Number(l.qty)]));
-    for (const line of poLines) {
-      if (byItem.has(String(line.catalogItemId)) && byItem.get(String(line.catalogItemId)) !== Number(line.qty)) {
-        throw new HttpError(400, 'Částečný příjem není podporován. Množství musí odpovídat celé objednané položce.');
+    if (lines === undefined) {
+      for (const line of poLines) {
+        if (Number(line.remainingQty) > 0) selected.set(line.id, line.remainingQty);
       }
     }
-    let received = 0;
-    let skipped = 0;
-    const errors = [];
-    for (const l of poLines) {
-      const planned = byItem.has(String(l.catalogItemId)) ? byItem.get(String(l.catalogItemId)) : Number(l.qty);
-      if (!planned || planned <= 0) { skipped += 1; continue; }
-      try {
-        const found = await client.query('SELECT * FROM "InventoryItem" WHERE "companyId" = $1 AND code = $2 FOR UPDATE', [companyId, l.sku]);
-        let item = found.rows[0];
-        if (!item) {
-          const created = await client.query(
-            `INSERT INTO "InventoryItem" ("companyId",name,code,quantity,unit,"minQuantity","purchasePrice",category,"isActive","createdAt","updatedAt")
-             VALUES ($1,$2,$3,0,$4,0,$5,'material',TRUE,NOW(),NOW()) RETURNING *`,
-            [companyId, l.name, l.sku, l.unit || 'ks', l.unitPrice]
-          );
-          item = created.rows[0];
-        }
-        const before = Number(item.quantity);
-        const after = before + Math.abs(planned);
-        await client.query('UPDATE "InventoryItem" SET quantity = $1, "updatedAt" = NOW() WHERE id = $2', [after, item.id]);
-        await client.query(
-          `INSERT INTO "InventoryMovement" ("companyId","itemId",type,quantity,"quantityBefore","quantityAfter",note,"documentRef","createdBy")
-           VALUES ($1,$2,'RECEIPT',$3,$4,$5,$6,$7,$8)`,
-          [companyId, item.id, Math.abs(planned), before, after, `PO ${existing.poNumber || id}`, String(existing.poNumber || id), user.id]
+    if (!selected.size) throw new HttpError(400, 'Objednávka nemá zbývající množství k příjmu.');
+
+    // Inventory codes aren't unique in the schema. Serialize PO receipts within
+    // a tenant so two orders cannot concurrently create stock for the same SKU.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('distribution:po-receipt:' || $1::text, 0))`, [companyId]);
+
+    const details = [];
+    for (const [lineId, planned] of selected) {
+      const l = byId.get(lineId);
+      const progress = await client.query(
+        `UPDATE "PurchaseOrderLine" AS l SET "receivedQty" = l."receivedQty" + $1::numeric
+           FROM "PurchaseOrder" po
+          WHERE l.id = $2 AND l."poId" = $3 AND po.id = l."poId" AND po."companyId" = $4
+            AND l."receivedQty" + $1::numeric <= l.qty::text::numeric
+          RETURNING l."receivedQty", (l.qty::text::numeric - l."receivedQty") AS "remainingQty"`,
+        [planned, lineId, id, companyId],
+      );
+      if (!progress.rows.length) throw new HttpError(409, `${l.sku}: množství překračuje zbývající množství objednávky.`);
+
+      const found = await client.query('SELECT id, quantity FROM "InventoryItem" WHERE "companyId" = $1 AND code = $2 FOR UPDATE', [companyId, l.sku]);
+      if (found.rows.length > 1) throw new HttpError(409, `${l.sku}: ve skladu existuje více položek se stejným kódem.`);
+      let item = found.rows[0];
+      if (!item) {
+        const created = await client.query(
+          `INSERT INTO "InventoryItem" ("companyId",name,code,quantity,unit,"minQuantity","purchasePrice",category,"isActive","createdAt","updatedAt")
+           VALUES ($1,$2,$3,0,$4,0,$5,'material',TRUE,NOW(),NOW()) RETURNING id, quantity`,
+          [companyId, l.name, l.sku, l.unit || 'ks', l.unitPrice],
         );
-        received += 1;
-      } catch (e) {
-        skipped += 1;
-        errors.push(`${l.sku}: ${e.message}`);
+        item = created.rows[0];
       }
+      const updated = await client.query(
+        `UPDATE "InventoryItem" SET quantity = (quantity::text::numeric + $1::numeric)::double precision, "updatedAt" = NOW()
+          WHERE id = $2 AND "companyId" = $3 RETURNING quantity`,
+        [planned, item.id, companyId],
+      );
+      const after = updated.rows[0]?.quantity;
+      if (!Number.isFinite(after) || !(after > item.quantity)) {
+        throw new HttpError(409, `${l.sku}: množství nelze přesně promítnout do skladu.`);
+      }
+      await client.query(
+        `INSERT INTO "InventoryMovement" ("companyId","itemId",type,quantity,"quantityBefore","quantityAfter",note,"documentRef","createdBy")
+         VALUES ($1,$2,'RECEIPT',$3,$4,$5,$6,$7,$8)`,
+        [companyId, item.id, planned, item.quantity, after, `PO ${existing.poNumber || id}`, String(existing.poNumber || id), user.id],
+      );
+      details.push({ lineId, catalogItemId: l.catalogItemId, qty: Number(planned), ...progress.rows[0] });
     }
     const upd = await client.query(
-      `UPDATE "PurchaseOrder" SET status = 'RECEIVED' WHERE id = $1 AND "companyId" = $2 RETURNING *`,
+      `UPDATE "PurchaseOrder" SET status = CASE WHEN EXISTS (
+         SELECT 1 FROM "PurchaseOrderLine" WHERE "poId" = $1 AND "receivedQty" < qty::text::numeric
+       ) THEN 'PARTIALLY_RECEIVED' ELSE 'RECEIVED' END
+       WHERE id = $1 AND "companyId" = $2 RETURNING *`,
       [id, companyId]
     );
+    const receipt = { received: details.length, skipped: 0, errors: [], lines: details };
     await client.query(
       `INSERT INTO "GoodsReceipt" ("poId","receivedBy",lines) VALUES ($1,$2,$3)`,
-      [id, user.id, JSON.stringify({ received, skipped, errors })]
+      [id, user.id, JSON.stringify(receipt)]
     );
-    return { ...upd.rows[0], received, skipped, errors };
+    return { ...upd.rows[0], ...receipt };
   });
 }
 

@@ -36,5 +36,12 @@ export const collisionsRepo = {
        RETURNING *`,
       [id, companyId, status]
     );
+  },
+  setLocation(companyId, id, coordinates) {
+    return query(
+      `UPDATE "CollisionAlert" SET "coordinates3d" = $3::jsonb, "updatedAt" = NOW()
+       WHERE id = $1 AND "companyId" = $2 AND "projectId" IS NOT NULL RETURNING id, "coordinates3d"`,
+      [id, companyId, coordinates === null ? null : JSON.stringify(coordinates)]
+    );
   }
 };

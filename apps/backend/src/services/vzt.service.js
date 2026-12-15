@@ -1,25 +1,33 @@
 import { vztRepo } from '../repositories/vzt.repo.js';
+import { authoritativeComponentPayload } from '../../../../packages/engineering-core/src/index.js';
 
+/**
+ * P0 — serverová verifikace: backend už NIKDY neukládá kritické výpočtové hodnoty
+ * (plocha, hmotnost, spotřební materiál) tak, jak je poslal klient. Vždy přepočítá
+ * v jednotném engineering-core a použije autoritativní (deterministické) hodnoty.
+ * Nesouhlas s klientem je zaznamenán v `_verification` pro audit log.
+ */
 export const vztService = {
   async create(user, payload) {
+    const verified = authoritativeComponentPayload(payload || {});
     return vztRepo.createComponentAndUpdateConsumables({
       companyId: user.companyId,
-      type: payload.type,
-      width: payload.width,
-      height: payload.height,
-      width2: payload.width2,
-      height2: payload.height2,
-      length: payload.length,
-      angle: payload.angle,
-      offset: payload.offset,
-      note: payload.note,
-      surfaceArea: payload.surfaceArea,
-      weight: payload.weight,
-      estimatedScrews: payload.estimatedScrews,
-      estimatedTapeM: payload.estimatedTapeM,
-      estimatedRivets: payload.estimatedRivets,
-      estimatedSealantKg: payload.estimatedSealantKg,
-      requiresAccessDoor: payload.requiresAccessDoor
+      type: verified.type,
+      width: verified.width,
+      height: verified.height,
+      width2: verified.width2,
+      height2: verified.height2,
+      length: verified.length,
+      angle: verified.angle,
+      offset: verified.offset,
+      note: verified.note,
+      surfaceArea: verified.surfaceArea,
+      weight: verified.weight,
+      estimatedScrews: verified.estimatedScrews,
+      estimatedTapeM: verified.estimatedTapeM,
+      estimatedRivets: verified.estimatedRivets,
+      estimatedSealantKg: verified.estimatedSealantKg,
+      requiresAccessDoor: verified.requiresAccessDoor
     });
   }
 };

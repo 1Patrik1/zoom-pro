@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { App as NativeApp } from '@capacitor/app';
 import { Network } from '@capacitor/network';
 import { LoginScreen } from './screens/LoginScreen.jsx';
 import { HomeScreen } from './screens/HomeScreen.jsx';
@@ -16,6 +17,7 @@ import { SignatureScreen } from './screens/SignatureScreen.jsx';
 import { OfflineMapsScreen } from './screens/OfflineMapsScreen.jsx';
 import { WatchScreen } from './screens/WatchScreen.jsx';
 import { DiagnosticsScreen } from './screens/DiagnosticsScreen.jsx';
+import GeminiAssistant from './components/GeminiAssistant.jsx';
 import { TabBar } from './components/TabBar.jsx';
 import { store } from './lib/storage.js';
 import { api } from './lib/api.js';
@@ -39,6 +41,39 @@ export function App() {
     Network.addListener('networkStatusChange', (s) => setOnline(s.connected));
     Network.getStatus().then((s) => setOnline(s.connected)).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!token || !user) return undefined;
+    let syncing = false;
+    let active = true;
+
+    const syncFromServer = async () => {
+      if (!active || syncing || !await api.online()) return;
+      syncing = true;
+      try {
+        await api.request('/api/sync', { token });
+        await api.syncQueue();
+      } catch (error) {
+        console.warn('[sync] Background synchronization failed:', error.message);
+      } finally {
+        syncing = false;
+      }
+    };
+
+    syncFromServer();
+    const interval = setInterval(syncFromServer, 30000);
+    const appStateListener = NativeApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) syncFromServer();
+    });
+    window.addEventListener('online', syncFromServer);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('online', syncFromServer);
+      appStateListener.then((listener) => listener.remove()).catch(() => {});
+    };
+  }, [token, user?.id]);
 
   useEffect(() => {
     if (!token || user?.role !== 'MONTER') return undefined;
@@ -89,6 +124,7 @@ export function App() {
         {tab === 'settings' && <SettingsScreen {...props} onLogout={async () => { await geofence.stop(); await store.clear(); setToken(null); setUser(null); }} />}
       </main>
       <TabBar active={tab} onChange={setTab} />
+      <GeminiAssistant />
     </div>
   );
 }

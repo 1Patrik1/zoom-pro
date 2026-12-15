@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 
+const receivableStatuses = ['APPROVED', 'SENT', 'CONFIRMED', 'SHIPPED', 'PARTIALLY_RECEIVED'];
+
 export function PoTab({ token }) {
   const [rows, setRows] = useState([]);
   const [msg, setMsg] = useState(null);
@@ -21,22 +23,29 @@ export function PoTab({ token }) {
   const openReceive = async (id) => {
     try {
       const r = await api.request(`/api/distribution/po/${id}`, { token });
-      const qtys = {};
-      (r.lines || []).forEach((l) => { qtys[l.catalogItemId] = Number(l.qty); });
-      setRecv({ id, po: r.po, lines: r.lines || [], qtys });
+      setRecv({ id, po: r.po, lines: r.lines || [], qtys: {} });
       setMsg(null);
     } catch (e) { setMsg(e.message); }
   };
 
-  const confirmReceive = async () => {
-    if (!recv) return;
+  const entries = recv?.lines.map((line) => ({
+    lineId: line.id,
+    qty: recv.qtys[line.id] ?? '',
+    remaining: Number(line.remainingQty),
+  })) ?? [];
+  const invalid = entries.some(({ qty, remaining }) => (
+    !Number.isFinite(Number(qty)) || Number(qty) < 0 || Number(qty) > remaining
+  ));
+  const lines = entries.filter(({ qty }) => Number(qty) > 0).map(({ lineId, qty }) => ({ lineId, qty }));
+
+  const confirmReceive = async (e) => {
+    e.preventDefault();
+    if (!recv || busy || invalid || !lines.length) return;
     setBusy(true);
     try {
-      const lines = recv.lines
-        .map((l) => ({ catalogItemId: l.catalogItemId, qty: Number(recv.qtys[l.catalogItemId]) || 0 }))
-        .filter((l) => l.qty > 0);
       const r = await api.request(`/api/distribution/po/${recv.id}/receive`, { method: 'POST', token, body: { lines } });
-      setMsg(`✅ Dodávka přijata — naskladněno ${r.received} položek${r.skipped ? `, přeskočeno ${r.skipped}` : ''}${r.errors?.length ? ` (chyby: ${r.errors.join('; ')})` : ''}.`);
+      const outcome = r.status === 'PARTIALLY_RECEIVED' ? 'Objednávka přijata částečně' : 'Objednávka přijata celá';
+      setMsg(`${outcome} — naskladněné řádky: ${r.received}.`);
       setRecv(null);
       load();
     } catch (e) { setMsg(e.message); }
@@ -55,18 +64,21 @@ export function PoTab({ token }) {
       </section>
 
       {recv && (
-        <section className="rounded-3xl border border-blue-300 bg-blue-50 p-4">
+        <form onSubmit={confirmReceive} className="rounded-3xl border border-blue-300 bg-blue-50 p-4">
           <h3 className="text-sm font-black text-slate-900">Převzetí dodávky — {recv.po.poNumber || recv.id.slice(0, 8)}</h3>
-          <p className="text-xs text-slate-500">Zadej přijaté množství po řádcích. Položky se automaticky naskladní (podle SKU).</p>
+          <p className="text-xs text-slate-500">Zadej množství z této dodávky. Prázdné a nulové řádky se nenaskladní.</p>
           <div className="mt-3 space-y-2">
-            {recv.lines?.map((l) => (
-              <div key={l.id} className="flex items-center gap-3 rounded-xl bg-white p-2 text-sm">
+            {recv.lines.map((l, index) => (
+              <div key={l.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white p-2 text-sm">
                 <span className="font-black">{l.sku}</span>
                 <span className="flex-1 truncate">{l.name}</span>
+                <span className="text-xs text-slate-600">Objednáno {l.qty} · Přijato {l.receivedQty} · Zbývá {l.remainingQty}</span>
                 <input
-                  type="number" min="0"
-                  value={recv.qtys[l.catalogItemId] ?? ''}
-                  onChange={(e) => setRecv({ ...recv, qtys: { ...recv.qtys, [l.catalogItemId]: e.target.value } })}
+                  type="number" min="0" max={l.remainingQty} step="any"
+                  aria-label={`Množství k příjmu: ${l.sku}, řádek ${index + 1}`}
+                  disabled={busy || Number(l.remainingQty) <= 0}
+                  value={recv.qtys[l.id] ?? ''}
+                  onChange={(e) => setRecv({ ...recv, qtys: { ...recv.qtys, [l.id]: e.target.value } })}
                   className="w-24 rounded-xl border border-slate-300 px-2 py-1 text-center"
                 />
                 <span className="text-xs text-slate-400">{l.unit || 'ks'}</span>
@@ -75,12 +87,15 @@ export function PoTab({ token }) {
             {!recv.lines.length && <p className="text-xs text-slate-500">PO nemá žádné položky.</p>}
           </div>
           <div className="mt-3 flex justify-end gap-2">
-            <button onClick={() => setRecv(null)} className="rounded-xl bg-slate-200 px-4 py-2 text-xs font-black">Zrušit</button>
-            <button onClick={confirmReceive} disabled={busy} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white disabled:opacity-50">
+            <button type="button" disabled={busy || !entries.some(({ remaining }) => remaining > 0)}
+              onClick={() => setRecv({ ...recv, qtys: Object.fromEntries(recv.lines.filter((l) => Number(l.remainingQty) > 0).map((l) => [l.id, l.remainingQty])) })}
+              className="rounded-xl bg-blue-100 px-4 py-2 text-xs font-black disabled:opacity-50">Vyplnit zbývající množství</button>
+            <button type="button" disabled={busy} onClick={() => setRecv(null)} className="rounded-xl bg-slate-200 px-4 py-2 text-xs font-black">Zrušit</button>
+            <button type="submit" disabled={busy || invalid || !lines.length} className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white disabled:opacity-50">
               {busy ? 'Ukládám…' : 'Převzít a naskladnit'}
             </button>
           </div>
-        </section>
+        </form>
       )}
 
       <section className="rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -94,15 +109,15 @@ export function PoTab({ token }) {
                 <td className="p-3 font-black">{p.poNumber || p.id.slice(0, 8)}</td>
                 <td>{p.supplierName || '—'}</td>
                 <td className="text-xs">{p.projectName || '—'}</td>
-                <td><span className="rounded-lg bg-blue-100 px-2 py-0.5 text-xs font-black text-blue-700">{p.status}</span></td>
+                <td><span className="rounded-lg bg-blue-100 px-2 py-0.5 text-xs font-black text-blue-700">{p.status === 'PARTIALLY_RECEIVED' ? 'Částečně přijato' : p.status}</span></td>
                 <td className="font-black">{p.totalAmount != null ? `${Number(p.totalAmount).toLocaleString('cs-CZ')} ${p.currency || 'CZK'}` : '—'}</td>
                 <td>{p.lineCount ?? 0}</td>
                 <td className="text-right pr-3">
                   {(p.status === 'DRAFT' || p.status === 'PENDING') && (
                     <button onClick={() => approve(p.id)} className="rounded-xl bg-emerald-600 px-3 py-1 text-xs font-black text-white">Schválit</button>
                   )}
-                  {['APPROVED', 'SENT', 'CONFIRMED', 'SHIPPED'].includes(p.status) && (
-                    <button onClick={() => openReceive(p.id)} className="rounded-xl bg-blue-600 px-3 py-1 text-xs font-black text-white">Převzít</button>
+                  {receivableStatuses.includes(p.status) && (
+                    <button disabled={busy} onClick={() => openReceive(p.id)} className="rounded-xl bg-blue-600 px-3 py-1 text-xs font-black text-white">Převzít</button>
                   )}
                 </td>
               </tr>

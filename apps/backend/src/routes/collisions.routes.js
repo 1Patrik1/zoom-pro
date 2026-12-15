@@ -5,6 +5,7 @@ import { requireCapability } from '../middleware/require-capability.js';
 import { validateRequest } from '../middleware/validate-request.js';
 import { validators } from '../validators/request-validators.js';
 import { collisionsService } from '../services/collisions.service.js';
+import { validateCollisionLocation } from '../validators/collision-location.js';
 
 const router = Router();
 
@@ -28,6 +29,14 @@ router.post(
   requireCapability('collisions.manage'),
   validateRequest({ body: validators.collisionStatus }),
   asyncHandler(async (req, res) => res.json(await collisionsService.setStatus(req.user, req.body.collisionId, req.body.status)))
+);
+
+router.post(
+  '/location',
+  auth,
+  requireCapability('collisions.manage'),
+  validateRequest({ body: validateCollisionLocation }),
+  asyncHandler(async (req, res) => res.json(await collisionsService.setLocation(req.user, req.body)))
 );
 
 export default router;

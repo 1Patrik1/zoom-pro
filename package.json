@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "workspaces": [
     "apps/frontend",
-    "apps/backend"
+    "apps/backend",
+    "packages/*"
   ],
   "scripts": {
     "install:all": "bash scripts/install.sh",
@@ -42,7 +43,10 @@
     "db:rotate:public-admin": "node scripts/seed-platform-admin.mjs"
   },
   "devDependencies": {
-    "concurrently": "^10.0.6"
+    "bcryptjs": "^3.0.3",
+    "concurrently": "^10.0.7",
+    "dotenv": "^18.0.10",
+    "pg": "^8.23.1"
   },
   "type": "module"
 }

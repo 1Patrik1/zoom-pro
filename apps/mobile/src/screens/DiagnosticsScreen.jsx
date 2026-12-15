@@ -36,11 +36,14 @@ export function DiagnosticsScreen({ token, user }) {
       });
       if (!result.ok) {
         setGfRunning(false);
-        setMsg(result.reason || 'Automatickou GPS docházku se nepodařilo zapnout.');
+        setMsg(result.reason === 'zero-radius'
+          ? 'Pro přiřazené projekty s poloměrem 0 m je automatická GPS docházka vypnutá. Použijte ruční zápis.'
+          : result.reason || 'Automatickou GPS docházku se nepodařilo zapnout.');
         return;
       }
       setGfRunning(true);
-      setMsg('Automatická docházka poběží v nastavených směnách i při zamčeném telefonu.');
+      setMsg('Automatická docházka je zapnutá pro nastavené směny.'
+        + (result.zeroRadiusCount ? ' Projekty s poloměrem 0 m vyžadují ruční zápis.' : ''));
     } catch (error) {
       setGfRunning(false);
       setMsg(error.message || 'Automatickou GPS docházku se nepodařilo zapnout.');
@@ -76,7 +79,7 @@ export function DiagnosticsScreen({ token, user }) {
         action={<button onClick={activatePush} className="btn-ghost text-xs">Aktivovat</button>} />
       <Row icon={Fingerprint} title="Biometrie" desc={bioOk ? 'Dostupné (Face ID / Fingerprint)' : 'Není dostupné'}
         action={<span className={`chip ${bioOk ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>{bioOk ? 'OK' : '—'}</span>} />
-      <Row icon={Map} title="Auto docházka (geofence)" desc="Automatická docházka na přiřazeném projektu v režimu GPS, pouze během směny"
+      <Row icon={Map} title="Auto docházka (geofence)" desc="Pouze během směny na přiřazeném projektu v režimu GPS. Při 0 m použijte ruční zápis; pod 200 m nemusí telefon změnu polohy spolehlivě zaznamenat."
         action={<button onClick={toggleGf} className={`btn ${gfRunning ? 'bg-rose-600' : 'bg-emerald-600'} text-white text-xs`}>{gfRunning ? 'Vypnout' : 'Zapnout'}</button>} />
       <Row icon={ScanLine} title="QR/EAN skener" desc="Kamera + ML Kit" action={<span className="chip">Screen: Skener</span>} />
       <Row icon={Compass} title="Kompas + úhloměr" desc="Gyroskop + accelerometer" action={<span className="chip">Screen: Úhloměr</span>} />

@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Eye, Hammer, RefreshCcw, ShieldCheck, Sparkles, Wand2 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { userDisplayName } from '../../utils/user-name.js';
+
+const Collision3DViewer = lazy(() => import('@zoom-pro-root/Collision3DViewer')
+  .then(module => ({ default: module.Collision3DViewer })));
+const blankLocation = { x: '', y: '', z: '', floor: '', gridAxis: '' };
+const inputClass = 'w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-white';
 
 const KIND_LABEL = {
   PERSON_OVERLAP_DAY: 'Kolize lidí',
@@ -38,12 +43,16 @@ function parseDetail(detailJson) {
   return {};
 }
 
-export function CollisionsPage({ db, token }) {
+export function CollisionsPage({ db, token, user }) {
   const collisions = db.collisions || [];
   const [statusFilter, setStatusFilter] = useState('OPEN');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  const [locationEditor, setLocationEditor] = useState(null);
+  const [locationChanges, setLocationChanges] = useState({});
+  const [locationError, setLocationError] = useState('');
+  const canSetLocation = ['SUPERADMIN', 'REDITEL', 'VEDOUCI', 'ADMINISTRACE'].includes(user?.role);
 
   const filtered = useMemo(
     () => statusFilter ? collisions.filter((item) => item.status === statusFilter) : collisions,
@@ -88,6 +97,28 @@ export function CollisionsPage({ db, token }) {
       setBusy(false);
     }
   }, [token]);
+
+  async function saveLocation(collisionId, fields) {
+    setLocationError('');
+    const coords = fields === null ? null : { ...fields };
+    if (coords) for (const axis of ['x', 'y', 'z']) {
+      if (String(coords[axis]).trim() === '' || !Number.isFinite(Number(coords[axis])) || Math.abs(Number(coords[axis])) > 10000) {
+        setLocationError('Zadejte všechna tři čísla v rozsahu ±10 000 m.');
+        return;
+      }
+      coords[axis] = Number(coords[axis]);
+    }
+    setBusy(true);
+    try {
+      const { collision } = await api.post('collisions/location', token, { collisionId, coordinates3d: coords });
+      setLocationChanges(previous => ({ ...previous, [collisionId]: collision.coordinates3d }));
+      setLocationEditor(previous => previous?.id === collisionId ? { id: collisionId, fields: { ...blankLocation, ...collision.coordinates3d } } : previous);
+    } catch (error) {
+      setLocationError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!collisions.length) {
@@ -140,6 +171,8 @@ export function CollisionsPage({ db, token }) {
         {filtered.length ? filtered?.map((collision) => {
           const detail = parseDetail(collision.detailJson);
           const status = (collision.status || 'OPEN').toUpperCase();
+          const location = Object.hasOwn(locationChanges, collision.id) ? locationChanges[collision.id] : collision.coordinates3d;
+          const editor = locationEditor?.id === collision.id ? locationEditor : null;
           return (
             <div key={collision.id} className={`rounded-3xl border p-4 ${severityClass(collision.severity)}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -177,6 +210,26 @@ export function CollisionsPage({ db, token }) {
                   </div>
                 </div>
               </div>
+              {collision.projectId && (canSetLocation || location) && <button type="button" aria-expanded={Boolean(editor)} className="mt-3 rounded-lg border border-current px-3 py-2 text-sm font-bold" onClick={() => {
+                setLocationError('');
+                setLocationEditor(editor ? null : { id: collision.id, fields: { ...blankLocation, ...location } });
+              }}>{editor ? 'Zavřít umístění' : '3D umístění kolize'}</button>}
+              {editor && <section className="mt-3 space-y-3 rounded-xl bg-slate-950 p-3 text-slate-100">
+                <p className="text-xs text-slate-300">Souřadnice jsou lokální v metrech. Scéna je ilustrační a není načteným modelem projektu.</p>
+                {location && <Suspense fallback={<p role="status">Načítání 3D…</p>}><Collision3DViewer coordinates={{ ...location, floor: location.floor || 'podlaží neuvedeno' }} editable={false} height="300px" compact /></Suspense>}
+                {!location && <p className="text-sm">Tato kolize nemá uloženou 3D pozici.</p>}
+                {canSetLocation && <form className="space-y-3" onSubmit={event => { event.preventDefault(); saveLocation(collision.id, editor.fields); }}>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {['x', 'y', 'z'].map(axis => <label key={axis} className="text-xs font-bold">{axis.toUpperCase()} (m)<input className={inputClass} type="number" min="-10000" max="10000" step="any" required value={editor.fields[axis]} onChange={event => setLocationEditor({ ...editor, fields: { ...editor.fields, [axis]: event.target.value } })} /></label>)}
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {[['floor', 'Podlaží'], ['gridAxis', 'Osa']].map(([key, label]) => <label key={key} className="text-xs font-bold">{label}<input className={inputClass} maxLength={100} value={editor.fields[key]} onChange={event => setLocationEditor({ ...editor, fields: { ...editor.fields, [key]: event.target.value } })} /></label>)}
+                  </div>
+                  <button disabled={busy} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold">Uložit pozici</button>
+                  {location && <button type="button" disabled={busy} className="ml-2 rounded-lg border border-slate-700 px-3 py-2 text-sm" onClick={() => saveLocation(collision.id, null)}>Odebrat pozici</button>}
+                  {locationError && <p role="alert" className="text-sm text-rose-300">{locationError}</p>}
+                </form>}
+              </section>}
             </div>
           );
         }) : (

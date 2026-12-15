@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { query } from '../config/db.js';
 import { logger } from '../utils/logger.js';
-import webPush from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 
 // Odesílací service pro push notifikace (FCM HTTP v1).
 //
@@ -109,11 +109,11 @@ export const pushService = {
         errors.push('Web push: chybí VAPID klíče.');
         invalid += webTokens.length;
       } else {
-        webPush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+        setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
         for (const row of webTokens) {
           try {
             const subscription = JSON.parse(row.pushToken.slice('webpush:'.length));
-            await webPush.sendNotification(subscription, JSON.stringify({
+            await sendNotification(subscription, JSON.stringify({
               title: title || 'Zoom Pro', body: body || '', data: data || {}
             }), { TTL: 120, urgency: 'high' });
             sent += 1;

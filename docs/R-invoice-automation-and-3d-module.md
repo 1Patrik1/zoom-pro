@@ -49,15 +49,14 @@ Současně přidává práva `invoices.read` a `invoices.create` pro role:
 - `VEDOUCI`
 
 ## 3D modul
-Do kalkulačky byl vložen i samostatný 3D konfigurátor jako další záložka:
+Záložka **3D konfigurátor** v kalkulačce používá editor trasy a samostatný náhled katalogových dílů. Samostatná stránka `/configurator-3d.html` slouží k ověření přechodu:
 - rychlé prostorové ověření přechodů
 - vizualizace změny osy / offsetu
 - vstupní a výstupní rozměry A/B
 - základní plocha pláště
-- ovládání myší přímo v iframe uvnitř aplikace
+- společné ovládání myší, dotykem a klávesnicí včetně přizpůsobení modelu, přednastavených pohledů a přepnutí projekce
 
-Soubor modulu je uložen v:
-- `apps/frontend/src/features/vzt/configurator-3d.html`
+Samostatná stránka je vstupem sestavení Vite (`apps/frontend/configurator-3d.html`). Three.js se balí lokálně bez CDN; obě stránky používají ovládání z `apps/frontend/src/viewer/`.
 
 ## Praktická poznámka
 Automatická fakturace je teď navržená jako rychlé **interní vyúčtování práce zaměstnance**. Pro ostrou komerční fakturaci navrhuji další krok:

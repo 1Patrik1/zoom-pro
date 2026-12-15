@@ -124,13 +124,9 @@ Tvůj výpis obsahoval dvě chyby, obě už jsou vyřešené:
    - Alternativně: uprav root `.env` (`DATABASE_URL=...`) na své existující přihlašovací údaje.
    Poté: `npm run db:migrate:all`.
 
-2. **`three … could not be resolved` (dev režim)** — soubor `apps/frontend/src/features/vzt/configurator-3d.html`
-   (3D konfigurátor, načítaný v iframe) importuje `three` a Vite v dev režimu při startu
-   zkoušel resolvovat jeho importy. Oprava: soubor je přesunut do `apps/frontend/public/`
-   (slouží se jako statický soubor, build ho nezkouší kompilovat) a do frontendu je
-   přidána závislost `three` (v dev režimu tak importy resolvují lokálně; produkční
-   soubor dál používá importmap s CDN). Ověřeno: `npm run dev` startuje bez chyby,
-   `/` i `/configurator-3d.html` vrací HTTP 200.
+2. **Samostatný 3D konfigurátor** — `/configurator-3d.html` je druhý vstup sestavení Vite
+   (`apps/frontend/configurator-3d.html`). Používá stejný lokální balíček `three` a stejné
+   ovládání kamery jako editor trasy. Starší statická varianta s CDN se už nekopíruje z `public/`.
 
 3. **`npm audit` hlásí 12 zranitelností** — 5 moderate, 7 high, převážně v dev řetězci
    (build nástroje). `npm audit fix` bez `--force` můžeš spustit bezpečně;

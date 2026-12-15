@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Clock, BookOpen, Ruler, Receipt, HardHat, ChevronRight, Sparkles } from 'lucide-react';
-import { queue } from '../lib/storage.js';
+import { api } from '../lib/api.js';
 
 export function HomeScreen({ user, goto, online }) {
   const [pending, setPending] = useState(0);
-  useEffect(() => { queue.list().then((l) => setPending(l.length)); }, []);
+  useEffect(() => { api.visibleQueue().then((l) => setPending(l.length)); }, []);
   const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || user?.name || user?.email;
 
   const tiles = [

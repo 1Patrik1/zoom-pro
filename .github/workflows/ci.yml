@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://zoom_user:ci-only-zoom-pro-postgres-password-123456@localhost:5432/zoom_pro
     services:
       postgres:
         image: postgres:15
@@ -32,30 +34,15 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Run migrations
-        env:
-          PGPASSWORD: zoom_pass
-        run: |
-          # Only run numbered schema/seed migrations; never execute ad-hoc diagnostics or reset scripts.
-          shopt -s nullglob
-          migrations=(./[0-9][0-9][0-9]_*.sql)
-          if [ ${#migrations[@]} -eq 0 ]; then
-            echo "No numbered SQL migrations found" >&2
-            exit 1
-          fi
-          for f in "${migrations[@]}"; do
-            echo "== $f =="
-            psql -v ON_ERROR_STOP=1 -h localhost -U zoom_user -d zoom_pro -f "$f"
-          done
+        run: npm run db:migrate:all
 
       - name: Provision test SUPERADMIN
         env:
-          DATABASE_URL: postgresql://zoom_user:zoom_pass@localhost:5432/zoom_pro
           INITIAL_ADMIN_PASSWORD: ci-only-zoom-pro-${{ github.run_id }}-initial-admin-secret
         run: npm run db:seed:platform
 
       - name: Verify SUPERADMIN seed idempotency
         env:
-          DATABASE_URL: postgresql://zoom_user:zoom_pass@localhost:5432/zoom_pro
           INITIAL_ADMIN_PASSWORD: ci-only-zoom-pro-${{ github.run_id }}-second-secret
           EXPECTED_INITIAL_ADMIN_PASSWORD: ci-only-zoom-pro-${{ github.run_id }}-initial-admin-secret
         run: |
@@ -92,7 +79,7 @@ jobs:
         env:
           POSTGRES_DB: zoom_pro
           POSTGRES_USER: zoom_user
-          POSTGRES_PASSWORD: zoom_pass
+          POSTGRES_PASSWORD: ci-only-zoom-pro-postgres-password-123456
           JWT_SECRET: ci-only-zoom-pro-jwt-secret-with-more-than-32-characters
           CORS_ORIGIN: https://pwa.zoom-pro.test
           INITIAL_ADMIN_PASSWORD: ci-only-zoom-pro-initial-admin-password

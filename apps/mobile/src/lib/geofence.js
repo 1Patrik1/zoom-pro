@@ -3,13 +3,15 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { api } from './api.js';
 import { queue, store } from './storage.js';
 import {
+  buildNativeProjectGeofence,
   findProjectAtPosition,
-  getAutoAttendanceProjects,
+  GEOFENCE_PREFIX,
+  getAutoAttendanceCandidates,
   getGeolocationSchedule,
+  getProjectAttendanceRadius,
   isWithinProjectShift
 } from './geofence-policy.js';
 
-const GEOFENCE_PREFIX = 'zoom-project:';
 let listenerHandles = [];
 let projectsById = new Map();
 let currentUserId = null;
@@ -108,7 +110,8 @@ async function applyPosition(point, forcedAction = null, forcedProjectId = null)
     return;
   }
   if (forcedAction === 'ENTER') {
-    if (forcedProject && isWithinProjectShift(forcedProject, now)) await openSession(forcedProject, point);
+    if (forcedProject && isWithinProjectShift(forcedProject, now)
+      && findProjectAtPosition(point, [forcedProject])) await openSession(forcedProject, point);
     return;
   }
 
@@ -140,25 +143,26 @@ function removeListeners() {
   listenerHandles = [];
 }
 
-function pluginGeofences(projects) {
-  return projects.map((project) => ({
-    identifier: GEOFENCE_PREFIX + String(project.id),
-    latitude: Number(project.lat),
-    longitude: Number(project.lng),
-    radius: Math.max(50, Number(project.radius) || 100),
-    notifyOnEntry: true,
-    notifyOnExit: true,
-    notifyOnDwell: false,
-    extras: { projectId: String(project.id) }
-  }));
-}
-
 export async function startGeofence(projects, { assignments = [], attendance = [], user, token } = {}) {
   await stopGeofence({ disable: false });
   if (!user?.id || user.role !== 'MONTER') return { ok: false, reason: 'only-monter' };
 
-  const eligible = getAutoAttendanceProjects(projects, assignments, user.id);
-  if (!eligible.length) return { ok: false, reason: 'no-assigned-auto-projects' };
+  const candidates = getAutoAttendanceCandidates(projects, assignments, user.id);
+  const zeroRadiusCount = candidates.filter((project) => getProjectAttendanceRadius(project) === 0).length;
+  const eligible = candidates.filter((project) => getProjectAttendanceRadius(project) > 0);
+  if (!eligible.length) {
+    // Do not restore an obsolete positive radius from the offline config later.
+    await BackgroundGeolocation.removeGeofences().catch(() => {});
+    await store.setGeofenceConfig(null);
+    activeSession = null;
+    await store.setGeofenceSession(null);
+    return { ok: false, reason: zeroRadiusCount ? 'zero-radius' : 'no-assigned-auto-projects' };
+  }
+
+  const geofences = eligible.map(buildNativeProjectGeofence);
+  if (geofences.length > 100) return { ok: false, reason: 'too-many-projects' };
+  // Cache the current policy even if native initialization fails.
+  await store.setGeofenceConfig({ userId: String(user.id), projects: candidates, assignments });
 
   currentUserId = String(user.id);
   currentToken = token || await store.getToken();
@@ -166,9 +170,7 @@ export async function startGeofence(projects, { assignments = [], attendance = [
   activeSession = await store.getGeofenceSession();
   if (activeSession && String(activeSession.userId) !== currentUserId) activeSession = null;
   if (!activeSession) activeSession = attendanceFromSync(attendance, currentUserId);
-
-  const geofences = pluginGeofences(eligible);
-  if (geofences.length > 100) return { ok: false, reason: 'too-many-projects' };
+  if (activeSession && !projectsById.has(activeSession.projectId)) activeSession = null;
 
   const config = {
     desiredAccuracy: BackgroundGeolocation.DESIRED_ACCURACY_HIGH,
@@ -228,13 +230,12 @@ export async function startGeofence(projects, { assignments = [], attendance = [
 
     await store.setGpsAttendanceEnabled(true);
     await store.setGeofenceSession(activeSession);
-    await store.setGeofenceConfig({ userId: currentUserId, projects: eligible, assignments });
     running = true;
 
     BackgroundGeolocation.getCurrentPosition({ timeout: 30, maximumAge: 30000, persist: false })
       .then((location) => enqueuePosition(toPoint(location)))
       .catch(() => {});
-    return { ok: true, projectCount: eligible.length };
+    return { ok: true, projectCount: eligible.length, zeroRadiusCount };
   } catch (error) {
     removeListeners();
     await BackgroundGeolocation.stopSchedule().catch(() => {});

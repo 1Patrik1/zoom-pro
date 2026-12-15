@@ -34,3 +34,14 @@ backups/
 *.mobileprovision
 **/*service-account*.json
 **/firebase-adminsdk*.json
+
+*.patch
+
+*.apk
+android-apk/
+manual/
+bun.lock
+
+patch_radius.js
+status_report.js
+Thumbs.db

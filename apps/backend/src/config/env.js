@@ -3,7 +3,9 @@ import { validateProductionConfig } from './env-validation.js';
 
 const required = ['DATABASE_URL', 'JWT_SECRET'];
 for (const key of required) {
-  if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
+  if (!process.env[key]) {
+    throw new Error(`Missing required environment variable: ${key}. Vytvoř soubor apps/backend/.env podle apps/backend/.env.example (pomůže npm run env:init) a vyplň ${key}.`);
+  }
 }
 
 const nodeEnv = process.env.NODE_ENV || 'development';

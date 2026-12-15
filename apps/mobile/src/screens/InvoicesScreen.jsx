@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Send, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { IncomeTaxPanel } from '../../../../shared/IncomeTaxPanel.jsx';
 
 export function InvoicesScreen({ token }) {
   const [mine, setMine] = useState([]);
@@ -37,6 +38,7 @@ export function InvoicesScreen({ token }) {
         <h2 className="text-xl font-black">Můj výkaz</h2>
         <p className="text-xs text-slate-400">Hodiny × sazba → schvaluje vedoucí.</p>
       </header>
+      <IncomeTaxPanel useState={useState} />
 
       <div className="card space-y-2">
         <select value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}
