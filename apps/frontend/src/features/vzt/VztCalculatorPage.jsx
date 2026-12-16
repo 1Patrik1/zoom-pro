@@ -4,7 +4,8 @@ import {
   buildSavePayload,
   calculateComponentMetrics,
   calculateDimensionFromFlow,
-  calculatePressureDrop
+  calculatePressureDrop,
+  runDoubleCheck
 } from './calculations.js';
 import { OffsetPiecePanel } from './OffsetPiecePanel.jsx';
 import { MiniCalculatorsBundle } from './MiniCalculators.jsx';
@@ -12,6 +13,7 @@ import { RouteBuilder3D } from './RouteBuilder3D.jsx';
 import { RoomLoadsPanel } from './RoomLoadsPanel.jsx';
 import { PressureDropPanel } from './PressureDropPanel.jsx';
 import { SystemVisualizer } from './SystemVisualizer.jsx';
+import { ShieldCheck, CheckCircle2, AlertTriangle, Sparkles, Layers, Box, ArrowRight } from 'lucide-react';
 
 const SYSTEM_OPTIONS = [
   { value: 'VZT', medium: 'vzt', label: 'VZT / vzduchotechnika' },
@@ -19,8 +21,38 @@ const SYSTEM_OPTIONS = [
   { value: 'Topení', medium: 'heating', label: 'Topení' }
 ];
 
+function DoubleCheckCard({ result }) {
+  if (!result) return null;
+  return (
+    <div className={`p-4 rounded-2xl border ${result.verified ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-200' : 'bg-amber-950/20 border-amber-500/30 text-amber-200'}`}>
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="w-5 h-5 text-emerald-400" />
+          <span className="font-bold text-sm text-white">{result.statusText}</span>
+        </div>
+        <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-extrabold border border-emerald-500/40">
+          ČSN EN / DIN
+        </span>
+      </div>
+      <div className="space-y-2 text-xs">
+        {result.checks.map((c, i) => (
+          <div key={i} className="flex items-center justify-between p-2 rounded-xl bg-slate-900/60 border border-slate-800">
+            <div>
+              <p className="font-semibold text-slate-200">{c.name}</p>
+              <p className="text-[10px] text-slate-400 font-mono">Norma: {c.standard} · {c.primary} vs {c.secondary}</p>
+            </div>
+            <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${c.passed ? 'text-emerald-400 bg-emerald-500/10' : 'text-amber-400 bg-amber-500/10'}`}>
+              {c.deviation}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function VztCalculatorPage({ db, onCreate }) {
-  const [activeTab, setActiveTab] = useState('component');
+  const [activeTab, setActiveTab] = useState('dimension');
   const [saveMessage, setSaveMessage] = useState('');
   const [saveError, setSaveError] = useState('');
   const [rooms, setRooms] = useState(() => [
@@ -84,6 +116,27 @@ export function VztCalculatorPage({ db, onCreate }) {
   const dimensionMetrics = useMemo(() => calculateDimensionFromFlow(dimensionForm), [dimensionForm]);
   const lossMetrics = useMemo(() => calculatePressureDrop(lossForm), [lossForm]);
 
+  const doubleCheckComponent = useMemo(() => {
+    return runDoubleCheck({
+      formValues: componentForm,
+      metrics: componentMetrics,
+      velocity: 4.0
+    });
+  }, [componentForm, componentMetrics]);
+
+  const doubleCheckDimension = useMemo(() => {
+    return runDoubleCheck({
+      formValues: dimensionForm,
+      metrics: {
+        width: dimensionMetrics.rectWidthMm,
+        height: dimensionMetrics.rectHeightMm,
+        diameter: dimensionMetrics.roundDiameterMm
+      },
+      flowM3h: dimensionForm.flowM3h,
+      velocity: dimensionForm.targetVelocity
+    });
+  }, [dimensionForm, dimensionMetrics]);
+
   function patchComponent(key, value) {
     setComponentForm((current) => {
       const next = { ...current, [key]: value };
@@ -125,17 +178,49 @@ export function VztCalculatorPage({ db, onCreate }) {
         <StatCard title="Aktivní systém" value={componentForm.systemType} tone="text-emerald-400" />
       </section>
 
-      <section className="flex flex-wrap gap-3">
-        <TabButton active={activeTab === 'component'} onClick={() => setActiveTab('component')}>Tvarovka + doměry</TabButton>
-        <TabButton active={activeTab === 'dimension'} onClick={() => setActiveTab('dimension')}>Průtok → dimenze</TabButton>
-        <TabButton active={activeTab === 'loss'} onClick={() => setActiveTab('loss')}>Tlaková ztráta trasy</TabButton>
-        <TabButton active={activeTab === '3d'} onClick={() => setActiveTab('3d')}>3D konfigurátor</TabButton>
+      <section className="flex flex-wrap gap-2.5">
+        <TabButton active={activeTab === 'dimension'} onClick={() => setActiveTab('dimension')}>⚡ 1. Průtok → Dimenze</TabButton>
+        <TabButton active={activeTab === 'component'} onClick={() => setActiveTab('component')}>📐 2. Tvarovky & Kusovník</TabButton>
+        <TabButton active={activeTab === 'loss'} onClick={() => setActiveTab('loss')}>📉 3. Tlakové ztráty</TabButton>
+        <TabButton active={activeTab === 'loads'} onClick={() => setActiveTab('loads')}>🏢 4. Zátěže místností</TabButton>
+        <TabButton active={activeTab === '3d'} onClick={() => setActiveTab('3d')}>🧊 5. 3D Editor tras</TabButton>
       </section>
+
+      {activeTab === 'dimension' && (
+        <section className="grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
+          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <h2 className="text-lg font-black text-sky-400">Výpočet průtoku na dimenzi</h2>
+            <select value={dimensionForm.medium} onChange={(e) => setDimensionForm((c) => ({ ...c, medium: e.target.value, targetVelocity: MEDIUM_PRESETS[e.target.value].designVelocity }))} className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
+              {Object.entries(MEDIUM_PRESETS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
+            </select>
+            <NumberField label="Průtok (m³/h)" value={dimensionForm.flowM3h} onChange={(value) => setDimensionForm((c) => ({ ...c, flowM3h: value }))} />
+            <NumberField label="Cílová rychlost (m/s)" value={dimensionForm.targetVelocity} step="0.1" onChange={(value) => setDimensionForm((c) => ({ ...c, targetVelocity: value }))} />
+            <NumberField label="Poměr stran hranatého potrubí b/h" value={dimensionForm.aspectRatio} step="0.1" onChange={(value) => setDimensionForm((c) => ({ ...c, aspectRatio: value }))} />
+          </div>
+          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
+            <h3 className="text-lg font-black text-emerald-400">Doporučené dimenze</h3>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <MetricCard label="Potřebná plocha" value={`${dimensionMetrics.areaRequiredM2} m²`} />
+              <MetricCard label="Kruhová dimenze" value={`Ø ${dimensionMetrics.roundDiameterMm} mm`} />
+              <MetricCard label="Hranatá dimenze" value={`${dimensionMetrics.rectWidthMm} × ${dimensionMetrics.rectHeightMm} mm`} />
+              <MetricCard label="Ekvivalent Ø" value={`Ø ${dimensionMetrics.equivalentRoundMm} mm`} />
+            </div>
+
+            {/* DVOJITÁ KONTROLA VÝPOČTŮ */}
+            <DoubleCheckCard result={doubleCheckDimension} />
+
+            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-300">
+              <p><span className="font-bold text-white">Doporučené rychlosti pro médium:</span> {MEDIUM_PRESETS[dimensionForm.medium].recommendedVelocity}</p>
+              <p className="mt-2 text-slate-400">Výpočet používá průtok v m³/h a převádí ho na minimální průřez při zadané cílové rychlosti. Hranatý rozměr zaokrouhluji na 50 mm krok dle normy ČSN EN 1505.</p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {activeTab === 'component' && (
         <section className="grid gap-6 xl:grid-cols-[520px_minmax(0,1fr)]">
           <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="text-lg font-black text-blue-400">Rozšířená kalkulačka tvarovek</h2>
+            <h2 className="text-lg font-black text-sky-400">Kalkulačka tvarovek & doměrů</h2>
             <p className="text-sm text-slate-400">Výpočet změny osy, doměrových délek, rozvinuté délky, plochy plechu, hmotnosti a orientační spotřeby materiálu pro hranaté i kruhové potrubí.</p>
 
             <select value={componentForm.systemType} onChange={(e) => patchComponent('systemType', e.target.value)} className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
@@ -185,53 +270,23 @@ export function VztCalculatorPage({ db, onCreate }) {
             {saveMessage && <div className="rounded-2xl border border-emerald-900 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{saveMessage}</div>}
             {saveError && <div className="rounded-2xl border border-rose-900 bg-rose-950/30 px-4 py-3 text-sm text-rose-300">{saveError}</div>}
 
-            <button onClick={handleSaveComponent} className="w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black uppercase text-white">Uložit tvarovku do appky</button>
+            <button onClick={handleSaveComponent} className="w-full rounded-2xl bg-sky-600 hover:bg-sky-500 transition-colors px-4 py-3 text-sm font-black uppercase text-white shadow-lg shadow-sky-600/20">
+              Uložit tvarovku do soupisky
+            </button>
           </div>
 
           <div className="space-y-4">
             <InfoGrid metrics={componentMetrics} componentKind={componentForm.componentKind} />
+            <DoubleCheckCard result={doubleCheckComponent} />
             <OffsetPiecePanel />
-            <MiniCalculatorsBundle />
-            <PressureDropPanel />
-            <RoomLoadsPanel rooms={rooms} onRoomsChange={setRooms} buildingType={buildingType} setBuildingType={setBuildingType} outdoorWinterC={outdoorWinterC} setOutdoorWinterC={setOutdoorWinterC} indoorC={indoorC} setIndoorC={setIndoorC} />
-            <SystemVisualizer rooms={rooms} buildingType={buildingType} outdoorWinterC={outdoorWinterC} indoorC={indoorC} visible={layers} onVisibilityChange={setLayers} onSave={saveEngineeringPlan} />
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-              <h3 className="text-sm font-black uppercase tracking-widest text-amber-400">Co jsem přidal navíc</h3>
-              <ul className="mt-3 space-y-2 text-sm text-slate-300">
-                <li>• orientační přístupové dvířko podle délky / úhlu / hydraulického průměru</li>
-                <li>• odhad šroubů, pásky, nýtů a tmelu</li>
-                <li>• výpočet vnitřního, středního a vnějšího doměru</li>
-                <li>• podpora přechodu, odsazení i kolena pro hranaté i kruhové díly</li>
-              </ul>
-            </div>
           </div>
         </section>
       )}
 
-      {activeTab === 'dimension' && (
-        <section className="grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
-          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="text-lg font-black text-blue-400">Výpočet průtoku na dimenzi</h2>
-            <select value={dimensionForm.medium} onChange={(e) => setDimensionForm((c) => ({ ...c, medium: e.target.value, targetVelocity: MEDIUM_PRESETS[e.target.value].designVelocity }))} className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
-              {Object.entries(MEDIUM_PRESETS).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}
-            </select>
-            <NumberField label="Průtok (m³/h)" value={dimensionForm.flowM3h} onChange={(value) => setDimensionForm((c) => ({ ...c, flowM3h: value }))} />
-            <NumberField label="Cílová rychlost (m/s)" value={dimensionForm.targetVelocity} step="0.1" onChange={(value) => setDimensionForm((c) => ({ ...c, targetVelocity: value }))} />
-            <NumberField label="Poměr stran hranatého potrubí b/h" value={dimensionForm.aspectRatio} step="0.1" onChange={(value) => setDimensionForm((c) => ({ ...c, aspectRatio: value }))} />
-          </div>
-          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <h3 className="text-lg font-black text-emerald-400">Doporučené dimenze</h3>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <MetricCard label="Potřebná plocha" value={`${dimensionMetrics.areaRequiredM2} m²`} />
-              <MetricCard label="Kruhová dimenze" value={`Ø ${dimensionMetrics.roundDiameterMm} mm`} />
-              <MetricCard label="Hranatá dimenze" value={`${dimensionMetrics.rectWidthMm} × ${dimensionMetrics.rectHeightMm} mm`} />
-              <MetricCard label="Ekvivalent Ø" value={`Ø ${dimensionMetrics.equivalentRoundMm} mm`} />
-            </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-300">
-              <p><span className="font-bold text-white">Doporučené rychlosti pro médium:</span> {MEDIUM_PRESETS[dimensionForm.medium].recommendedVelocity}</p>
-              <p className="mt-2 text-slate-400">Výpočet používá průtok v m³/h a převádí ho na minimální průřez při zadané cílové rychlosti. Hranatý rozměr zaokrouhluji na 50 mm krok, aby byl použitelný v praxi.</p>
-            </div>
-          </div>
+      {activeTab === 'loads' && (
+        <section className="space-y-4">
+          <RoomLoadsPanel rooms={rooms} onRoomsChange={setRooms} buildingType={buildingType} setBuildingType={setBuildingType} outdoorWinterC={outdoorWinterC} setOutdoorWinterC={setOutdoorWinterC} indoorC={indoorC} setIndoorC={setIndoorC} />
+          <MiniCalculatorsBundle />
         </section>
       )}
 

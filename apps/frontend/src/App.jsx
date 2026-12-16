@@ -111,7 +111,7 @@ export default function App() {
   function renderTab() {
     switch (tab) {
       case 'reporty':
-        return <><DashboardPage db={db} /><ReportsPage db={db} /></>;
+        return <DashboardPage db={db} onNavigateTab={setTab} />;
       case 'dochazka':
         return <AttendancePage user={auth.user} db={db} onCreate={actions.attendanceCreate} />;
       case 'projekty':
@@ -166,7 +166,7 @@ export default function App() {
       case 'signatures':
         return <SignaturesPage token={auth.token} />;
       default:
-        return <DashboardPage db={db} />;
+        return <DashboardPage db={db} onNavigateTab={setTab} />;
     }
   }
 
