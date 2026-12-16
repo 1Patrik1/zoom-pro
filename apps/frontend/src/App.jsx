@@ -26,6 +26,7 @@ import { LicensingPage } from './features/licensing/LicensingPage.jsx';
 import { PlatformAdminPage } from './features/licensing/PlatformAdminPage.jsx';
 import { AutoDetectPage } from './features/autodetect/AutoDetectPage.jsx';
 import { DistributionPage } from './features/distribution/DistributionPage.jsx';
+import { IfcPage } from './features/ifc/IfcPage.jsx';
 import { api } from './api/client.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useCriticalAlerts } from './hooks/useCriticalAlerts.js';
@@ -156,6 +157,8 @@ export default function App() {
         return <DocumentsPage token={auth.token} />;
       case 'vykresy':
         return <PlanViewerPage db={db} token={auth.token} />;
+      case 'ifc-bim':
+        return <IfcPage db={db} token={auth.token} />;
       case 'imports':
         return <ImportsPage token={auth.token} />;
       case 'exports':
