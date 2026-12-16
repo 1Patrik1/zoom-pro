@@ -209,5 +209,106 @@ export const invoicesService = {
     }
     const result = await invoicesRepo.markPaid({ companyId: user.companyId, id: payload.id });
     return result.rows[0];
+  },
+
+  async verifyGpsMatch(user, invoiceId) {
+    const invRes = await invoicesRepo.getInvoiceById({ companyId: user.companyId, id: invoiceId });
+    const invoice = invRes.rows[0];
+    if (!invoice) throw new HttpError(404, 'Faktura nebyla nalezena ve vaší firmě.');
+
+    if (!invoice.projectId) {
+      return {
+        invoiceId,
+        verified: false,
+        badge: 'NO_PROJECT',
+        message: 'Faktura není vázána na konkrétní projekt.'
+      };
+    }
+
+    if (invoice.projectLat == null || invoice.projectLng == null) {
+      return {
+        invoiceId,
+        projectId: invoice.projectId,
+        projectName: invoice.projectName,
+        verified: false,
+        badge: 'NO_GPS_COORDS',
+        message: 'Projekt nemá nastavené GPS souřadnice pro geofencing.'
+      };
+    }
+
+    const pLat = Number(invoice.projectLat);
+    const pLng = Number(invoice.projectLng);
+    const pRadius = Number(invoice.projectRadius || 100);
+
+    const fromDate = invoice.periodFrom ? new Date(invoice.periodFrom) : new Date(new Date(invoice.createdAt).getTime() - 30 * 86400000);
+    const toDate = invoice.periodTo ? new Date(invoice.periodTo) : new Date(invoice.createdAt);
+
+    const attRes = await invoicesRepo.getAttendanceForEmployee({
+      companyId: user.companyId,
+      employeeId: invoice.employeeId,
+      periodFrom: fromDate.toISOString(),
+      periodTo: toDate.toISOString(),
+      projectId: invoice.projectId
+    });
+
+    const rows = attRes.rows;
+    let verifiedCount = 0;
+    let totalWithLocation = 0;
+    const checks = [];
+
+    for (const r of rows) {
+      if (r.lat != null && r.lng != null) {
+        totalWithLocation++;
+        const dist = haversineDistanceMeters(pLat, pLng, Number(r.lat), Number(r.lng));
+        const ok = dist <= pRadius;
+        if (ok) verifiedCount++;
+        checks.push({
+          date: r.createdAt,
+          type: r.type,
+          lat: r.lat,
+          lng: r.lng,
+          distanceMeters: dist,
+          withinRadius: ok
+        });
+      }
+    }
+
+    const matchRate = totalWithLocation > 0 ? Math.round((verifiedCount / totalWithLocation) * 1000) / 10 : 0;
+    const badge = totalWithLocation === 0 ? 'NO_GPS_DATA' : matchRate >= 85 ? 'GPS_VERIFIED' : matchRate >= 50 ? 'GPS_PARTIAL' : 'GPS_FAILED';
+
+    const gpsAudit = {
+      verifiedAt: new Date().toISOString(),
+      verifiedBy: user.email,
+      badge,
+      matchRate,
+      verifiedCount,
+      totalWithLocation,
+      projectRadius: pRadius,
+      projectName: invoice.projectName,
+      isAutoApproved: badge === 'GPS_VERIFIED'
+    };
+
+    const currentSummary = invoice.summaryJson || {};
+    currentSummary.gpsAudit = gpsAudit;
+    await invoicesRepo.updateSummaryJson({ companyId: user.companyId, id: invoiceId, summaryJson: currentSummary });
+
+    return {
+      invoiceId,
+      projectId: invoice.projectId,
+      projectName: invoice.projectName,
+      ...gpsAudit,
+      checks: checks.slice(0, 50)
+    };
   }
 };
+
+function haversineDistanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371e3;
+  const phi1 = (lat1 * Math.PI) / 180;
+  const phi2 = (lat2 * Math.PI) / 180;
+  const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+  const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
+  const a = Math.sin(deltaPhi / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}

@@ -94,6 +94,28 @@ export const invoicesRepo = {
     return query('SELECT id FROM "Project" WHERE id=$1 AND "companyId"=$2', [projectId, companyId]);
   },
 
+  getInvoiceById({ companyId, id }) {
+    return query(
+      `SELECT i.*, p.name as "projectName", p.lat as "projectLat", p.lng as "projectLng", p.radius as "projectRadius",
+              u."firstName", u."lastName", u.email as "employeeEmail"
+       FROM "Invoice" i
+       LEFT JOIN "Project" p ON p.id = i."projectId" AND p."companyId" = i."companyId"
+       LEFT JOIN "User" u ON u.id = i."employeeId" AND u."companyId" = i."companyId"
+       WHERE i.id = $1 AND i."companyId" = $2`,
+      [id, companyId]
+    );
+  },
+
+  updateSummaryJson({ companyId, id, summaryJson }) {
+    return query(
+      `UPDATE "Invoice"
+       SET "summaryJson" = $3::jsonb, "updatedAt" = NOW()
+       WHERE id = $1 AND "companyId" = $2
+       RETURNING *`,
+      [id, companyId, JSON.stringify(summaryJson || {})]
+    );
+  },
+
   getAttendanceForEmployee({ companyId, employeeId, periodFrom, periodTo, projectId = null }) {
     return query(
       `SELECT a.*, p.name as "projectName"

@@ -32,4 +32,11 @@ router.post(
   asyncHandler(async (req, res) => res.json({ ok: true, invoice: await invoicesService.markPaid(req.user, req.body) }))
 );
 
+router.post(
+  '/:id/verify-gps',
+  auth,
+  requireCapability('invoices.read'),
+  asyncHandler(async (req, res) => res.json({ ok: true, audit: await invoicesService.verifyGpsMatch(req.user, req.params.id) }))
+);
+
 export default router;
