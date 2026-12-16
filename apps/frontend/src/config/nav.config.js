@@ -3,6 +3,7 @@ import {
   Clock,
   HardHat,
   MessageCircle,
+  Headset,
   BookOpen,
   Calculator,
   Receipt,
@@ -10,32 +11,45 @@ import {
   Users,
   Settings,
   FileText,
+  Upload,
+  Download,
+  PenSquare,
   Bot,
   ShieldAlert,
+  Stethoscope,
+  Printer,
+  KeyRound,
+  Sliders,
+  Ruler,
+  Truck,
+  Map,
   Box
 } from 'lucide-react';
 
 export const NAV_ITEMS = [
-  // 1. Řízení a analýza
   { id: 'reporty', icon: LayoutDashboard, label: 'Přehled & Analýza', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-  { id: 'projekty', icon: HardHat, label: 'Projekty & Zakázky', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-  { id: 'ifc-bim', icon: Box, label: '3D BIM & Výkresy', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-
-  // 2. Technické výpočty
-  { id: 'kalkulacka', icon: Calculator, label: 'Kalkulačka & Rozpočty', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-
-  // 3. Stavba a terén
-  { id: 'dochazka', icon: Clock, label: 'Docházka (GPS)', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-  { id: 'denik', icon: BookOpen, label: 'Stavební deník', roles: ['SUPERADMIN', 'REDITEL', 'VEDOUCI', 'MONTER'] },
-  { id: 'kolize', icon: ShieldAlert, label: 'Kolize stavby', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-
-  // 4. Ekonomika a sklad
-  { id: 'faktury', icon: Receipt, label: 'Faktury & GPS ověření', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-  { id: 'sklad', icon: Package, label: 'Sklad & Distribuce', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
-
-  // 5. Asistence a správa
-  { id: 'asistent', icon: Bot, label: 'AI Asistent & Troubleshooting', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
-  { id: 'documents', icon: FileText, label: 'Dokumenty & Podpisy', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
-  { id: 'team', icon: Users, label: 'Team & Uživatelé', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
+  { id: 'dochazka', icon: Clock, label: 'Docházka', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'projekty', icon: HardHat, label: 'Projekty', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'chat-projektu', icon: MessageCircle, label: 'Chat projektů', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'chat-podpora', icon: Headset, label: 'Chat podpory', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'denik', icon: BookOpen, label: 'Deník', roles: ['SUPERADMIN', 'REDITEL', 'VEDOUCI', 'MONTER'] },
+  { id: 'kalkulacka', icon: Calculator, label: 'Kalkulačka', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'faktury', icon: Receipt, label: 'Faktury', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'sklad', icon: Package, label: 'Sklad', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'distribuce', icon: Truck, label: 'Distribuce & nákup', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
+  { id: 'vykresy', icon: Map, label: 'Výkresy', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'ifc-bim', icon: Box, label: '3D BIM / IFC', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'kolize', icon: ShieldAlert, label: 'Kolize', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'asistent', icon: Bot, label: 'AI Asistent', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'autodetect', icon: Ruler, label: 'AI AutoDetect (foto)', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'projekt-asistent', icon: Stethoscope, label: 'AI troubleshooting', roles: ['SUPERADMIN', 'REDITEL', 'VEDOUCI', 'MONTER'] },
+  { id: 'tlak', icon: Printer, label: 'Tisk dokumentů', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
+  { id: 'documents', icon: FileText, label: 'Dokumenty', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
+  { id: 'signatures', icon: PenSquare, label: 'Podpisy', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE'] },
+  { id: 'imports', icon: Upload, label: 'Importy', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE'] },
+  { id: 'exports', icon: Download, label: 'Exporty', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE'] },
+  { id: 'team', icon: Users, label: 'Team', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
+  { id: 'licence', icon: KeyRound, label: 'Licence', roles: ['SUPERADMIN', 'REDITEL'] },
+  { id: 'platforma', icon: Sliders, label: 'Platforma (SUPERADMIN)', roles: ['SUPERADMIN'] },
   { id: 'nastaveni', icon: Settings, label: 'Nastavení', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] }
 ];
