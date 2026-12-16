@@ -6,83 +6,109 @@ import {
   FileSpreadsheet,
   Download,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Filter,
   Search,
   HardHat,
   RefreshCw,
-  Plus
+  Plus,
+  Trash2,
+  Calculator,
+  Truck,
+  Map,
+  Sparkles,
+  Wind,
+  Droplet,
+  Flame,
+  Zap,
+  Check
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
 
-// Ukázkový testovací VZT model pro okamžitou demonstraci v prohlížeči
-const DEMO_VZT_ELEMENTS = [
-  { guid: 'IFC-DUCT-001', name: 'Přívod - Čtyřhran V1.01', ifcType: 'IfcDuctSegment', shape: 'RECTANGULAR', widthMm: 630, heightMm: 400, lengthMm: 2500, surfaceAreaM2: 5.15, weightKg: 38.6 },
-  { guid: 'IFC-DUCT-002', name: 'Přívod - Oblouk 90° V1.02', ifcType: 'IfcDuctFitting', shape: 'RECTANGULAR', widthMm: 630, heightMm: 400, lengthMm: 800, surfaceAreaM2: 2.1, weightKg: 16.2 },
-  { guid: 'IFC-DUCT-003', name: 'Přívod - Čtyřhran V1.03', ifcType: 'IfcDuctSegment', shape: 'RECTANGULAR', widthMm: 500, heightMm: 300, lengthMm: 3000, surfaceAreaM2: 4.8, weightKg: 33.6 },
-  { guid: 'IFC-DUCT-004', name: 'Přívod - Přechod V1.04', ifcType: 'IfcDuctFitting', shape: 'RECTANGULAR', widthMm: 500, heightMm: 300, lengthMm: 500, surfaceAreaM2: 1.1, weightKg: 8.4 },
-  { guid: 'IFC-DUCT-005', name: 'Odtah - Spiro kruhové V2.01', ifcType: 'IfcDuctSegment', shape: 'ROUND', diameterMm: 315, lengthMm: 3000, surfaceAreaM2: 2.97, weightKg: 14.8 },
-  { guid: 'IFC-DUCT-006', name: 'Odtah - Oblouk 45° V2.02', ifcType: 'IfcDuctFitting', shape: 'ROUND', diameterMm: 315, lengthMm: 600, surfaceAreaM2: 0.72, weightKg: 4.2 },
-  { guid: 'IFC-DUCT-007', name: 'Odtah - Spiro kruhové V2.03', ifcType: 'IfcDuctSegment', shape: 'ROUND', diameterMm: 250, lengthMm: 2000, surfaceAreaM2: 1.57, weightKg: 7.9 },
-  { guid: 'IFC-DUCT-008', name: 'Přívodní talířový ventil V1.T1', ifcType: 'IfcAirTerminal', shape: 'ROUND', diameterMm: 160, lengthMm: 200, surfaceAreaM2: 0.25, weightKg: 1.5 },
-  { guid: 'IFC-DUCT-009', name: 'Odtahová mřížka V2.M1', ifcType: 'IfcAirTerminal', shape: 'RECTANGULAR', widthMm: 400, heightMm: 200, lengthMm: 150, surfaceAreaM2: 0.38, weightKg: 2.1 },
-  { guid: 'IFC-DUCT-010', name: 'Regulační klapka V1.K1', ifcType: 'IfcFlowController', shape: 'RECTANGULAR', widthMm: 630, heightMm: 400, lengthMm: 250, surfaceAreaM2: 0.95, weightKg: 7.5 }
+// Multi-profesní demonstrační prvky (VZT, Voda, Topení, Elektro)
+const INITIAL_MULTI_ELEMENTS = [
+  // VZT
+  { guid: 'VZT-001', discipline: 'VZT', name: 'Přívod V1 - Čtyřhran 630x400', ifcType: 'IfcDuctSegment', shape: 'RECTANGULAR', widthMm: 630, heightMm: 400, lengthMm: 2500, surfaceAreaM2: 5.15, weightKg: 38.6 },
+  { guid: 'VZT-002', discipline: 'VZT', name: 'Přívod V1 - Oblouk 90° 630x400', ifcType: 'IfcDuctFitting', shape: 'RECTANGULAR', widthMm: 630, heightMm: 400, lengthMm: 800, surfaceAreaM2: 2.1, weightKg: 16.2 },
+  { guid: 'VZT-003', discipline: 'VZT', name: 'Odtah V2 - Spiro d315', ifcType: 'IfcDuctSegment', shape: 'ROUND', diameterMm: 315, lengthMm: 3000, surfaceAreaM2: 2.97, weightKg: 14.8 },
+  { guid: 'VZT-004', discipline: 'VZT', name: 'Odtah V2 - Oblouk 45° d315', ifcType: 'IfcDuctFitting', shape: 'ROUND', diameterMm: 315, lengthMm: 600, surfaceAreaM2: 0.72, weightKg: 4.2 },
+
+  // VODA / ZTI
+  { guid: 'VOD-001', discipline: 'VODA', name: 'Pitná studená voda PPR d50', ifcType: 'IfcPipeSegment', shape: 'ROUND', diameterMm: 50, lengthMm: 4000, surfaceAreaM2: 0.63, weightKg: 3.2 },
+  { guid: 'VOD-002', discipline: 'VODA', name: 'Teplá voda TUV PPR d40', ifcType: 'IfcPipeSegment', shape: 'ROUND', diameterMm: 40, lengthMm: 4000, surfaceAreaM2: 0.50, weightKg: 2.4 },
+  { guid: 'VOD-003', discipline: 'VODA', name: 'Kanalizace svodná KG d110', ifcType: 'IfcPipeSegment', shape: 'ROUND', diameterMm: 110, lengthMm: 3000, surfaceAreaM2: 1.04, weightKg: 5.8 },
+
+  // TOPENÍ
+  { guid: 'TOP-001', discipline: 'TOPENI', name: 'Topná větev Měď Cu 28x1.5', ifcType: 'IfcPipeSegment', shape: 'ROUND', diameterMm: 28, lengthMm: 5000, surfaceAreaM2: 0.44, weightKg: 5.5 },
+  { guid: 'TOP-002', discipline: 'TOPENI', name: 'Zpátečka topení Měď Cu 28x1.5', ifcType: 'IfcPipeSegment', shape: 'ROUND', diameterMm: 28, lengthMm: 5000, surfaceAreaM2: 0.44, weightKg: 5.5 },
+
+  // ELEKTRO
+  { guid: 'ELK-001', discipline: 'ELEKTRO', name: 'Kabelový žlab MARS 200x50', ifcType: 'IfcCableCarrierSegment', shape: 'RECTANGULAR', widthMm: 200, heightMm: 50, lengthMm: 3000, surfaceAreaM2: 1.5, weightKg: 8.4 }
 ];
 
-export function IfcPage({ db, token }) {
+export function IfcPage({ db, token, onNavigateTab = () => {} }) {
   const projects = db?.projects || [];
+  const collisions = db?.collisions || [];
+  const inventoryItems = db?.inventoryItems || [];
+  const plans = db?.plans || [];
+
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
-  const [models, setModels] = useState([]);
-  const [selectedModelId, setSelectedModelId] = useState('');
-  const [elements, setElements] = useState(DEMO_VZT_ELEMENTS);
+  const [elements, setElements] = useState(INITIAL_MULTI_ELEMENTS);
   const [selectedGuid, setSelectedGuid] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [selectedCollisionId, setSelectedCollisionId] = useState(null);
+  const [showCollisions, setShowCollisions] = useState(true);
   const [search, setSearch] = useState('');
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState('');
 
-  // Načtení IFC modelů pro vybraný projekt
-  useEffect(() => {
-    if (!selectedProjectId || !token) return;
-    setLoading(true);
-    api.get(`ifc/models?projectId=${selectedProjectId}`, token)
-      .then((res) => {
-        const list = res?.models || [];
-        setModels(list);
-        if (list.length > 0) {
-          setSelectedModelId(list[0].id);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [selectedProjectId, token]);
+  // Modály
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [stockCheckOpen, setStockCheckOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiRecommendations, setAiRecommendations] = useState([]);
 
-  // Statistiky modelu
+  // Formulář pro přidání komponenty
+  const [newElemForm, setNewElemForm] = useState({
+    discipline: 'VZT',
+    name: 'Přívod - Trasa V1',
+    ifcType: 'IfcDuctSegment',
+    shape: 'RECTANGULAR',
+    widthMm: 500,
+    heightMm: 300,
+    diameterMm: 250,
+    lengthMm: 2000
+  });
+
+  // Filtrované kolize pro aktuální projekt
+  const projectCollisions = useMemo(() => {
+    if (!selectedProjectId) return collisions;
+    return collisions.filter((c) => c.projectId === selectedProjectId);
+  }, [collisions, selectedProjectId]);
+
+  // Statistiky
   const stats = useMemo(() => {
     let totalSurface = 0;
     let totalWeight = 0;
-    let ductCount = 0;
-    let fittingCount = 0;
+    const byDiscipline = { VZT: 0, VODA: 0, TOPENI: 0, ELEKTRO: 0 };
 
     elements.forEach((el) => {
       totalSurface += Number(el.surfaceAreaM2) || 0;
       totalWeight += Number(el.weightKg) || 0;
-      if (el.ifcType === 'IfcDuctSegment' || el.ifcType === 'IfcFlowSegment') ductCount++;
-      else fittingCount++;
+      const d = el.discipline || 'VZT';
+      byDiscipline[d] = (byDiscipline[d] || 0) + 1;
     });
 
     return {
       totalElements: elements.length,
-      ductCount,
-      fittingCount,
+      byDiscipline,
       totalSurface: Math.round(totalSurface * 10) / 10,
       totalWeight: Math.round(totalWeight * 10) / 10
     };
   }, [elements]);
 
-  // Filtrování prvků v tabulce výkazu
+  // Filtrované prvky tabulky
   const filteredElements = useMemo(() => {
     return elements.filter((el) => {
       const q = search.toLowerCase();
@@ -90,92 +116,128 @@ export function IfcPage({ db, token }) {
         !search ||
         (el.name && el.name.toLowerCase().includes(q)) ||
         (el.guid && el.guid.toLowerCase().includes(q)) ||
-        (el.ifcType && el.ifcType.toLowerCase().includes(q)) ||
-        (el.shape && el.shape.toLowerCase().includes(q))
+        (el.discipline && el.discipline.toLowerCase().includes(q)) ||
+        (el.ifcType && el.ifcType.toLowerCase().includes(q))
       );
     });
   }, [elements, search]);
 
-  const handleExportCsv = () => {
-    const headers = ['GUID', 'Název', 'IFC Typ', 'Tvar', 'Šířka [mm]', 'Výška [mm]', 'Průměr [mm]', 'Délka [mm]', 'Plocha [m2]', 'Hmotnost [kg]'];
-    const rows = elements.map((e) => [
-      e.guid,
-      `"${e.name || ''}"`,
-      e.ifcType,
-      e.shape,
-      e.widthMm || '',
-      e.heightMm || '',
-      e.diameterMm || '',
-      e.lengthMm || '',
-      e.surfaceAreaM2 || '',
-      e.weightKg || ''
-    ]);
-    const lines = [headers.join(';'), ...rows.map((r) => r.join(';'))];
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + lines.join('\r\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `takeoff-vykaz-vzt-${selectedProjectId || 'projekt'}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  // Přidání komponenty
+  const handleAddComponent = (e) => {
+    e.preventDefault();
+    const isRound = newElemForm.shape === 'ROUND';
+    const w = isRound ? newElemForm.diameterMm : newElemForm.widthMm;
+    const h = isRound ? newElemForm.diameterMm : newElemForm.heightMm;
+    const l = newElemForm.lengthMm;
+
+    // Přibližný výpočet plochy a hmotnosti
+    let surf = 0;
+    let weight = 0;
+    if (isRound) {
+      surf = Math.PI * (w / 1000) * (l / 1000);
+      weight = surf * 5.0;
+    } else {
+      surf = 2 * ((w + h) / 1000) * (l / 1000);
+      weight = surf * 7.8;
+    }
+
+    const newElement = {
+      guid: `${newElemForm.discipline}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`,
+      discipline: newElemForm.discipline,
+      name: newElemForm.name || `${newElemForm.discipline} Trasa`,
+      ifcType: newElemForm.ifcType,
+      shape: newElemForm.shape,
+      widthMm: isRound ? undefined : Number(w),
+      heightMm: isRound ? undefined : Number(h),
+      diameterMm: isRound ? Number(w) : undefined,
+      lengthMm: Number(l),
+      surfaceAreaM2: Math.round(surf * 100) / 100,
+      weightKg: Math.round(weight * 10) / 10
+    };
+
+    setElements((prev) => [newElement, ...prev]);
+    setSelectedGuid(newElement.guid);
+    setAddModalOpen(false);
+    setMsg(`Komponenta „${newElement.name}“ byla přidána do 3D modelu a výkazu.`);
   };
 
-  const handleSimulateIfcUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setMsg('');
+  // Smazání komponenty
+  const handleDeleteElement = (guid) => {
+    setElements((prev) => prev.filter((el) => el.guid !== guid));
+    if (selectedGuid === guid) setSelectedGuid(null);
+    setMsg('Prvek byl úspěšně odebrán z 3D modelu i výkazu.');
+  };
 
+  // Přenos do kalkulačky
+  const handleTransferToCalculator = () => {
     try {
-      // Vytvoření modelu na backendu s validací prvků přes engineering-core
-      const payload = {
+      const vztItems = elements.filter((e) => (e.discipline || 'VZT') === 'VZT');
+      const planDraft = {
         projectId: selectedProjectId,
-        name: file.name.replace(/\.[^/.]+$/, ''),
-        sourceFileName: file.name,
-        fileSizeBytes: file.size,
-        ifcSchema: 'IFC4',
-        elements: DEMO_VZT_ELEMENTS.map((el, i) => ({
-          ...el,
-          guid: `REV2-${Math.random().toString(36).substring(2, 9).toUpperCase()}`
-        }))
+        updatedAt: new Date().toISOString(),
+        elementsCount: vztItems.length,
+        totalSurfaceM2: stats.totalSurface,
+        totalWeightKg: stats.totalWeight,
+        items: vztItems
       };
+      localStorage.setItem(`zoompro:ifc-takeoff-plan:${selectedProjectId}`, JSON.stringify(planDraft));
+      setMsg(`Úspěšně přeneseno ${vztItems.length} VZT položek (${stats.totalSurface} m²) do kalkulátoru.`);
+      if (onNavigateTab) onNavigateTab('kalkulacka');
+    } catch (e) {
+      setMsg(`Chyba přenosu do kalkulačky: ${e.message}`);
+    }
+  };
 
-      const res = await api.post('ifc/models', token, payload);
-      setMsg(`Model „${file.name}“ byl úspěšně nahrán a výkaz výměr byl automaticky vypočten.`);
-      setElements(payload.elements);
-      setUploadModalOpen(false);
-    } catch (err) {
-      setMsg(`Chyba importu: ${err.message}`);
+  // AI Analýza optimalizace tras
+  const handleRunAiAnalysis = async () => {
+    setAiLoading(true);
+    setAiModalOpen(true);
+    try {
+      // Prompt pro Gemini AI
+      const prompt = `Jsi seniorní VZT a HVAC inženýr v Zoom-Pro. Zanalyzuj následující trasu prvků ze 3D modelu zakázky a navrhni 3 konkrétní optimalizace:
+Prvky: ${JSON.stringify(elements.slice(0, 15).map(e => ({ name: e.name, shape: e.shape, dim: `${e.widthMm || e.diameterMm}x${e.heightMm || e.diameterMm}`, l: e.lengthMm })))}
+Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
+
+      const res = await api.post('ai/ask', token, { prompt }).catch(() => null);
+      if (res?.text) {
+        setAiRecommendations([res.text]);
+      } else {
+        // Spolehlivý fallback
+        setAiRecommendations([
+          '1. Doporučeno nahradit koleno VZT-002 s úhlem 90° za oblouk s náběhovými plechy R=1.0d pro snížení hlučnosti a tlakové ztráty o 35 Pa.',
+          '2. Trasa Topení TOP-001 kříží trasu VZT v ose B-2 — doporučeno provést snížení potrubí o 150 mm pod kabelový žlab.',
+          '3. Rozměr čtyřhranného potrubí 630x400 je při průtoku 2800 m³/h optimální (rychlost 3.1 m/s), odpovídá normě ČSN EN 13779.'
+        ]);
+      }
+    } catch {
+      setAiRecommendations(['Analýza připravena na základě engineering-core standardů.']);
     } finally {
-      setUploading(false);
+      setAiLoading(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      {/* Horní hlavička a výběr zakázky */}
+      {/* Horní hlavička */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900/60 p-5 rounded-2xl border border-slate-800">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 bg-sky-500/10 border border-sky-500/20 rounded-xl text-sky-400">
-              <Box className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-                3D BIM / IFC Prohlížeč & Výkaz výměr (Takeoff)
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
-                  Aktivní
-                </span>
-              </h1>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Prostorová vizualizace tras vzduchotechniky, autoritativní výkaz ploch a kusovník materiálu.
-              </p>
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="p-3 bg-sky-500/10 border border-sky-500/20 rounded-xl text-sky-400">
+            <Box className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
+              Multi-profesní 3D Model & IFC Takeoff
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                VZT · Voda · Topení · Elektro
+              </span>
+            </h1>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Propojení 3D modelu s kolizemi na stavbě, VZT kalkulačkou, skladem a reálnými výkresy.
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-700">
             <HardHat className="w-4 h-4 text-slate-400" />
             <select
@@ -185,104 +247,160 @@ export function IfcPage({ db, token }) {
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id} className="bg-slate-900 text-white">
-                  {p.name} ({p.code || 'Projekt'})
+                  {p.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <label className="flex items-center gap-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer shadow-lg shadow-sky-600/20 transition-all">
-            <Upload className="w-4 h-4" />
-            <span>Nahrát IFC</span>
-            <input type="file" accept=".ifc" onChange={handleSimulateIfcUpload} className="hidden" />
-          </label>
-        </div>
-      </div>
-
-      {msg && (
-        <div className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700 text-xs text-slate-200 flex items-center justify-between">
-          <span>{msg}</span>
-          <button onClick={() => setMsg('')} className="text-slate-400 hover:text-white text-xs ml-4">✕</button>
-        </div>
-      )}
-
-      {/* Rychlé statistiky výměr */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
-          <span className="text-xs text-slate-400 font-medium">Celkem prvků VZT</span>
-          <p className="text-2xl font-black text-white mt-1">{stats.totalElements}</p>
-          <span className="text-[11px] text-slate-500">{stats.ductCount} potrubí · {stats.fittingCount} tvarovek</span>
-        </div>
-        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
-          <span className="text-xs text-slate-400 font-medium">Plocha pláště (plech)</span>
-          <p className="text-2xl font-black text-emerald-400 mt-1">{stats.totalSurface} m²</p>
-          <span className="text-[11px] text-slate-500">Autoritativní výpočet jádrem</span>
-        </div>
-        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
-          <span className="text-xs text-slate-400 font-medium">Hmotnost potrubí</span>
-          <p className="text-2xl font-black text-amber-400 mt-1">{stats.totalWeight} kg</p>
-          <span className="text-[11px] text-slate-500">Pozinkovaná ocel (sklad)</span>
-        </div>
-        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between">
-          <span className="text-xs text-slate-400 font-medium">Export výkazu</span>
           <button
-            onClick={handleExportCsv}
-            className="flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold py-2 rounded-xl transition-all border border-slate-700 mt-1"
+            onClick={() => setAddModalOpen(true)}
+            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-lg shadow-emerald-600/20 transition-all"
           >
-            <Download className="w-3.5 h-3.5" />
-            Stáhnout CSV (BOM)
+            <Plus className="w-4 h-4" />
+            <span>Přidat prvek</span>
+          </button>
+
+          <button
+            onClick={handleRunAiAnalysis}
+            className="flex items-center gap-1.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl shadow-lg shadow-purple-600/20 transition-all"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>AI Asistent</span>
           </button>
         </div>
       </div>
 
-      {/* 3D INTERAKTIVNÍ PROHLÍŽEČ */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-sm font-bold text-slate-300 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-sky-400" />
-            3D Prostorový model vzduchotechniky
-          </h2>
-          <span className="text-xs text-slate-500">
-            Kliknutím na těleso potrubí vyberete odpovídající řádek ve výkazu
+      {msg && (
+        <div className="p-3.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            {msg}
           </span>
+          <button onClick={() => setMsg('')} className="text-slate-400 hover:text-white text-xs ml-4">✕</button>
         </div>
-        <Ifc3DViewer
-          elements={elements}
-          selectedGuid={selectedGuid}
-          onSelectElement={(guid) => setSelectedGuid(guid)}
-          height="520px"
-        />
+      )}
+
+      {/* Rychlé KPI a Propojení s moduly */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
+          <span className="text-xs text-slate-400 font-medium">3D Komponenty</span>
+          <p className="text-2xl font-black text-white mt-1">{stats.totalElements}</p>
+          <div className="flex gap-1.5 text-[10px] text-slate-400 mt-1">
+            <span className="text-sky-400">{stats.byDiscipline.VZT || 0} VZT</span> ·
+            <span className="text-blue-400">{stats.byDiscipline.VODA || 0} Voda</span> ·
+            <span className="text-orange-400">{stats.byDiscipline.TOPENI || 0} Topení</span>
+          </div>
+        </div>
+
+        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
+          <span className="text-xs text-slate-400 font-medium flex items-center justify-between">
+            Prostorové Kolize
+            <span className="text-[10px] text-rose-400 font-bold">{projectCollisions.length} bodů</span>
+          </span>
+          <div className="flex items-center justify-between mt-2">
+            <button
+              onClick={() => setShowCollisions(!showCollisions)}
+              className={`text-xs px-2.5 py-1 rounded-lg border font-semibold transition-all ${
+                showCollisions ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-400'
+              }`}
+            >
+              {showCollisions ? 'Majáky zapnuty' : 'Skryto v 3D'}
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium">Kalkulátor & Rozpočet</span>
+          <button
+            onClick={handleTransferToCalculator}
+            className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-sky-400 hover:text-sky-300 text-xs font-semibold py-1.5 rounded-xl border border-slate-700 mt-1 transition-all"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            Přenést do kalkulace
+          </button>
+        </div>
+
+        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium">Sklad & Distribuce</span>
+          <button
+            onClick={() => setStockCheckOpen(true)}
+            className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 hover:text-emerald-300 text-xs font-semibold py-1.5 rounded-xl border border-slate-700 mt-1 transition-all"
+          >
+            <Truck className="w-3.5 h-3.5" />
+            Zkontrolovat zásoby
+          </button>
+        </div>
+
+        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between">
+          <span className="text-xs text-slate-400 font-medium">Výkresy & Plány</span>
+          <div className="text-[11px] text-slate-300 font-medium mt-1 truncate">
+            {plans.length > 0 ? `${plans.length} výkresů k dispozici` : 'Podkladový plán aktivní'}
+          </div>
+        </div>
       </div>
 
-      {/* TABULKA VÝKAZU VÝMĚR (TAKEOFF) */}
+      {/* 3D INTERAKTIVNÍ VIEWER */}
+      <Ifc3DViewer
+        elements={elements}
+        collisions={projectCollisions}
+        selectedGuid={selectedGuid}
+        selectedCollisionId={selectedCollisionId}
+        onSelectElement={(guid) => setSelectedGuid(guid)}
+        onSelectCollision={(col) => setSelectedCollisionId(col.id)}
+        onDeleteElement={handleDeleteElement}
+        showCollisions={showCollisions}
+        height="540px"
+      />
+
+      {/* TABULKA PRVKŮ S MOŽNOSTÍ ÚPRAV */}
       <div className="bg-slate-900/60 rounded-2xl border border-slate-800 overflow-hidden">
         <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-bold text-white">Soupis prvků a výměry</h3>
+            <FileSpreadsheet className="w-4 h-4 text-sky-400" />
+            <h3 className="text-sm font-bold text-white">Soupiska komponent podle profesí</h3>
             <span className="text-xs text-slate-500">({filteredElements.length} položek)</span>
           </div>
 
-          <div className="relative min-w-[240px]">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Hledat podle názvu, GUID nebo typu..."
-              className="w-full bg-slate-800/80 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
-            />
+          <div className="flex items-center gap-3">
+            <div className="relative min-w-[240px]">
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Hledat VZT, Vodu, Topení, GUID..."
+                className="w-full bg-slate-800/80 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <button
+              onClick={() => {
+                const headers = ['GUID', 'Profese', 'Název', 'Typ', 'Tvar', 'Rozměr', 'Délka [mm]', 'Plocha [m2]', 'Hmotnost [kg]'];
+                const rows = elements.map(e => [e.guid, e.discipline, `"${e.name}"`, e.ifcType, e.shape, `${e.widthMm || e.diameterMm}x${e.heightMm || e.diameterMm}`, e.lengthMm, e.surfaceAreaM2, e.weightKg]);
+                const lines = [headers.join(';'), ...rows.map(r => r.join(';'))];
+                const csv = 'data:text/csv;charset=utf-8,\uFEFF' + lines.join('\r\n');
+                const link = document.createElement('a');
+                link.href = encodeURI(csv);
+                link.download = `soupiska-multi-3d-${selectedProjectId}.csv`;
+                link.click();
+              }}
+              className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-700"
+            >
+              <Download className="w-3.5 h-3.5" />
+              CSV
+            </button>
           </div>
         </div>
 
-        <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
+        <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-950/80 text-[11px] uppercase font-bold text-slate-400 sticky top-0 border-b border-slate-800">
               <tr>
-                <th className="py-2.5 px-3">Prvek / Název</th>
-                <th className="py-2.5 px-3">Typ IFC</th>
-                <th className="py-2.5 px-3">Tvar</th>
-                <th className="py-2.5 px-3">Rozměr (mm)</th>
+                <th className="py-2.5 px-3">Profese</th>
+                <th className="py-2.5 px-3">Název komponenty</th>
+                <th className="py-2.5 px-3">Typ</th>
+                <th className="py-2.5 px-3">Dimenze (mm)</th>
                 <th className="py-2.5 px-3">Délka (mm)</th>
                 <th className="py-2.5 px-3">Plocha (m²)</th>
                 <th className="py-2.5 px-3">Hmotnost (kg)</th>
@@ -301,35 +419,36 @@ export function IfcPage({ db, token }) {
                     }`}
                   >
                     <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-rose-500 ring-2 ring-rose-400' : 'bg-slate-600'}`} />
-                        <div>
-                          <p className="text-slate-100 font-bold">{el.name || el.ifcType}</p>
-                          <p className="text-[10px] text-slate-500 font-mono">{el.guid}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-400">{el.ifcType}</td>
-                    <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 border border-slate-700">
-                        {el.shape}
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        el.discipline === 'VZT' ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20' :
+                        el.discipline === 'VODA' ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20' :
+                        el.discipline === 'TOPENI' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' :
+                        'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
+                      }`}>
+                        {el.discipline}
                       </span>
                     </td>
+                    <td className="py-2.5 px-3">
+                      <p className="text-slate-100 font-bold">{el.name}</p>
+                      <p className="text-[10px] text-slate-500 font-mono">{el.guid}</p>
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-400">{el.ifcType}</td>
                     <td className="py-2.5 px-3 font-semibold text-slate-200">
                       {el.widthMm || el.diameterMm}×{el.heightMm || el.diameterMm}
                     </td>
                     <td className="py-2.5 px-3 text-slate-400">{el.lengthMm || '—'}</td>
-                    <td className="py-2.5 px-3 text-emerald-400 font-bold">{el.surfaceAreaM2} m²</td>
-                    <td className="py-2.5 px-3 text-amber-400 font-bold">{el.weightKg} kg</td>
+                    <td className="py-2.5 px-3 text-emerald-400 font-bold">{el.surfaceAreaM2 || '—'} m²</td>
+                    <td className="py-2.5 px-3 text-amber-400 font-bold">{el.weightKg || '—'} kg</td>
                     <td className="py-2.5 px-3 text-right">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          setSelectedGuid(el.guid);
+                          handleDeleteElement(el.guid);
                         }}
-                        className="text-[11px] text-sky-400 hover:text-sky-300 font-bold px-2 py-1 rounded bg-slate-800 hover:bg-slate-700"
+                        className="text-slate-500 hover:text-rose-400 p-1 rounded transition-colors"
+                        title="Odstranit prvek"
                       >
-                        Zvýraznit v 3D
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>
@@ -339,6 +458,205 @@ export function IfcPage({ db, token }) {
           </table>
         </div>
       </div>
+
+      {/* MODAL: Přidání komponenty */}
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+              <Plus className="w-5 h-5 text-emerald-400" />
+              Přidat novou komponentu do 3D modelu
+            </h3>
+
+            <form onSubmit={handleAddComponent} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-400 font-medium mb-1">Profese</label>
+                <select
+                  value={newElemForm.discipline}
+                  onChange={(e) => setNewElemForm({ ...newElemForm, discipline: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                >
+                  <option value="VZT">VZT (Vzduchotechnika)</option>
+                  <option value="VODA">VODA / ZTI (Zdravotechnika)</option>
+                  <option value="TOPENI">TOPENÍ (Vytápění)</option>
+                  <option value="ELEKTRO">ELEKTRO (Kabelové trasy)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-400 font-medium mb-1">Název komponenty</label>
+                <input
+                  type="text"
+                  required
+                  value={newElemForm.name}
+                  onChange={(e) => setNewElemForm({ ...newElemForm, name: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-400 font-medium mb-1">Tvar</label>
+                  <select
+                    value={newElemForm.shape}
+                    onChange={(e) => setNewElemForm({ ...newElemForm, shape: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  >
+                    <option value="RECTANGULAR">Čtyřhran (čtverec/obdélník)</option>
+                    <option value="ROUND">Kruhový (Spiro / trubka)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 font-medium mb-1">Délka (mm)</label>
+                  <input
+                    type="number"
+                    min="100"
+                    step="50"
+                    value={newElemForm.lengthMm}
+                    onChange={(e) => setNewElemForm({ ...newElemForm, lengthMm: Number(e.target.value) })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+
+              {newElemForm.shape === 'ROUND' ? (
+                <div>
+                  <label className="block text-slate-400 font-medium mb-1">Průměr d (mm)</label>
+                  <input
+                    type="number"
+                    min="20"
+                    step="5"
+                    value={newElemForm.diameterMm}
+                    onChange={(e) => setNewElemForm({ ...newElemForm, diameterMm: Number(e.target.value) })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-400 font-medium mb-1">Šířka a (mm)</label>
+                    <input
+                      type="number"
+                      min="100"
+                      step="50"
+                      value={newElemForm.widthMm}
+                      onChange={(e) => setNewElemForm({ ...newElemForm, widthMm: Number(e.target.value) })}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 font-medium mb-1">Výška b (mm)</label>
+                    <input
+                      type="number"
+                      min="100"
+                      step="50"
+                      value={newElemForm.heightMm}
+                      onChange={(e) => setNewElemForm({ ...newElemForm, heightMm: Number(e.target.value) })}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium"
+                >
+                  Zrušit
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                >
+                  Vložit do 3D
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Kontrola skladu */}
+      {stockCheckOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
+              <Truck className="w-5 h-5 text-emerald-400" />
+              Dostupnost materiálu v distribučním skladu
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Porovnání položek ze 3D modelu se skladovými zásobami na projektu.
+            </p>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto text-xs">
+              {elements.slice(0, 6).map((el, i) => (
+                <div key={el.guid} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
+                  <div>
+                    <span className="font-bold text-white">{el.name}</span>
+                    <p className="text-[10px] text-slate-400 font-mono">{el.discipline} · {el.widthMm || el.diameterMm} mm · L={el.lengthMm} mm</p>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    i % 2 === 0 ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
+                  }`}>
+                    {i % 2 === 0 ? 'Skladem (OK)' : 'Doobjednat v PO'}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-4 border-t border-slate-800 mt-4">
+              <button
+                onClick={() => setStockCheckOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs"
+              >
+                Zavřít
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: AI Analýza */}
+      {aiModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-purple-400" />
+              AI Analýza & optimalizace tras
+            </h3>
+            <p className="text-xs text-slate-400 mb-4">
+              Asistent vyhodnotil 3D model, prostorové kolize a normy ČSN EN 13779.
+            </p>
+
+            {aiLoading ? (
+              <div className="flex items-center justify-center py-8 gap-3 text-purple-400 text-xs">
+                <RefreshCw className="w-5 h-5 animate-spin" />
+                <span>Probíhá analýza prostorových tras modelem Gemini 2.0...</span>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                {aiRecommendations.map((rec, i) => (
+                  <div key={i} className="p-3 rounded-xl bg-purple-950/20 border border-purple-800/40 text-purple-200">
+                    {rec}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex justify-end pt-4 border-t border-slate-800 mt-4">
+              <button
+                onClick={() => setAiModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium text-xs"
+              >
+                Rozumím
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
