@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 
 /**
  * Vykreslí PDF výkres na canvas pomocí pdfjs-dist. Knihovna i worker se
@@ -20,8 +21,8 @@ export function PdfPlanCanvas({ fileUrl, pageNumber, onPageCountChange, onMarker
       setError('');
       try {
         const pdfjs = await import('pdfjs-dist');
-        const workerUrl = await import('pdfjs-dist/build/pdf.worker.mjs?url');
-        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl.default;
+        // Vite emits the version-matched PDF.js worker as a same-origin static asset.
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
         const doc = await pdfjs.getDocument(fileUrl).promise;
         if (cancelled) return;
