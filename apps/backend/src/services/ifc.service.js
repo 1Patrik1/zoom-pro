@@ -102,10 +102,54 @@ export const ifcService = {
     const res = await query(
       `SELECT m.*, r."revisionNo", r.checksum, r."elementCount"
        FROM "IfcModel" m
-       LEFT JOIN "IfcModelRevision" r ON r."modelId" = m.id
+       LEFT JOIN LATERAL (
+         SELECT "revisionNo", checksum, "elementCount"
+         FROM "IfcModelRevision"
+         WHERE "modelId" = m.id AND "companyId" = m."companyId"
+         ORDER BY "revisionNo" DESC
+         LIMIT 1
+       ) r ON TRUE
        WHERE m."projectId" = $1 AND m."companyId" = $2
        ORDER BY m."createdAt" DESC`, [projectId, user.companyId]);
     return res.rows;
+  },
+
+  async getModelElements(user, modelId) {
+    const model = await query(
+      `SELECT m.id, m."projectId", m.name, m."sourceFileName", m."ifcSchema",
+              r.id AS "revisionId", r."revisionNo"
+       FROM "IfcModel" m
+       JOIN LATERAL (
+         SELECT id, "revisionNo"
+         FROM "IfcModelRevision"
+         WHERE "modelId" = m.id AND "companyId" = m."companyId"
+         ORDER BY "revisionNo" DESC
+         LIMIT 1
+       ) r ON TRUE
+       WHERE m.id = $1 AND m."companyId" = $2
+       LIMIT 1`, [modelId, user.companyId]
+    );
+    if (!model.rows.length) throw new HttpError(404, 'IFC model nebyl nalezen.');
+
+    const result = await query(
+      `SELECT e.id, e.guid, e.ifcType, e."predefinedType", e.kind, e.shape, e.name,
+              e."widthMm", e."heightMm", e."lengthMm", e."diameterMm",
+              e.material, e."floorName", e."spaceName", e.properties,
+              t.id AS "takeoffItemId", t.kind AS "takeoffKind", t.description AS "takeoffDescription",
+              t.quantity, t.unit, t."surfaceAreaM2", t."weightKg", t."manualOverride"
+       FROM "IfcElement" e
+       LEFT JOIN LATERAL (
+         SELECT ti.*
+         FROM "TakeoffItem" ti
+         JOIN "TakeoffRun" tr ON tr.id = ti."runId" AND tr."companyId" = ti."companyId"
+         WHERE ti."elementId" = e.id AND ti."companyId" = e."companyId"
+         ORDER BY tr."createdAt" DESC
+         LIMIT 1
+       ) t ON TRUE
+       WHERE e."revisionId" = $1 AND e."companyId" = $2
+       ORDER BY e."createdAt", e.guid`, [model.rows[0].revisionId, user.companyId]
+    );
+    return { model: model.rows[0], elements: result.rows };
   },
 
   /** Srovnání dvou revizí modelu: nové / odstraněné / změněné prvky podle IFC GUID. */

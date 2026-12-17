@@ -65,7 +65,11 @@ export function runDoubleCheck({ formValues = {}, metrics = {}, flowM3h, velocit
 
   // 1. Zpětný audit průtoku: Q = v · A
   if (flowM3h && velocity) {
-    const areaM2 = (metrics.width * metrics.height) / 1e6 || (Math.PI * ((metrics.diameter || metrics.roundDiameterMm || 250) / 1000) ** 2) / 4;
+    const isRound = formValues.shape === 'round' || metrics.shape === 'round' || (!metrics.width && !metrics.height);
+    const roundD = Number(metrics.diameter || metrics.roundDiameterMm || metrics.width || 250);
+    const areaM2 = isRound
+      ? (Math.PI * (roundD / 1000) ** 2) / 4
+      : (Number(metrics.width) * Number(metrics.height)) / 1e6;
     const recomputedFlow = areaM2 * velocity * 3600;
     const flowDiffPct = Math.abs(recomputedFlow - flowM3h) / flowM3h * 100;
     checks.push({

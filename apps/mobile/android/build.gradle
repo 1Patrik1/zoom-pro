@@ -21,14 +21,6 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        exclusiveContent {
-            // Resolve the plugin's dynamic dependency only from its bundled Maven repo.
-            // Maven Central also publishes newer incompatible versions of this artifact.
-            forRepository {
-                maven { url = project(':transistorsoft-capacitor-background-geolocation').file('libs') }
-            }
-            filter { includeGroup 'com.transistorsoft' }
-        }
         maven {
             url = uri('https://developer.huawei.com/repo/')
             content { includeGroupByRegex 'com\\.huawei(\\..*)?' }

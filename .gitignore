@@ -45,3 +45,13 @@ bun.lock
 patch_radius.js
 status_report.js
 Thumbs.db
+
+# P0 Security: secrets, keystores, backups
+.env.bak
+.env.local
+logs/
+*.keystore.old-*
+keystore.properties
+apps/mobile/android/keystore.properties
+*.bak
+*.signing.bak

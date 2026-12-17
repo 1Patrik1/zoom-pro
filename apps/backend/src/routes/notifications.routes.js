@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { auth } from '../middleware/auth.js';
+import { requireRole } from '../middleware/require-role.js';
 import { asyncHandler } from '../middleware/async-handler.js';
 import { query } from '../config/db.js';
 import { notificationsService } from '../services/notifications.service.js';
@@ -53,7 +54,7 @@ router.post('/read-all', auth, asyncHandler(async (req, res) => {
   return res.json({ ok: true, updated: result.rowCount ?? result.rows?.rowCount ?? 0 });
 }));
 
-router.post('/broadcast', auth, asyncHandler(async (req, res) => {
+router.post('/broadcast', auth, requireRole('SUPERADMIN'), asyncHandler(async (req, res) => {
   if (req.user.role !== 'SUPERADMIN') {
     return res.status(403).json({ ok: false, error: 'Pouze SUPERADMIN může odesílat hromadná upozornění.' });
   }

@@ -1,7 +1,14 @@
-import React, { useState, useEffect, useRef } from "react";
-import { sendZoomAiMessage, checkZoomAiHealth, getAiApiBase, setAiApiBase, isNativeApk } from "../services/aiClient";
+import React, { useState, useEffect, useRef } from 'react';
+import { sendZoomAiMessage, checkZoomAiHealth } from '../services/aiClient';
 
-const HISTORY_KEY = "zoom_ai_chat_history_v1";
+const HISTORY_KEY = 'zoom_ai_chat_history_v1';
+
+const QUICK_PROMPTS = [
+  { label: 'Spiro výpočet', text: 'Spočítej doporučený průměr Spiro potrubí pro průtok 800 m3/h na odbočce.' },
+  { label: 'Tlaková ztráta', text: 'Jak orientačně spočítat tlakovou ztrátu čtyřhranného potrubí 500x300 mm délky 12 m?' },
+  { label: 'Prostup SDK', text: 'Jak správně dotěsnit prostup potrubím Ø 250 skrz sádrokartonovou příčku?' },
+  { label: 'Kolize na stavbě', text: 'Potrubí VZT 630x400 kříží kabelový žlab pod stropem. Jaké jsou praktické varianty řešení?' }
+];
 
 function loadHistory() {
   try {
@@ -15,12 +22,10 @@ function loadHistory() {
 
 export default function GeminiAssistant() {
   const [open, setOpen] = useState(false);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState(loadHistory);
-  const [health, setHealth] = useState({ state: "idle", text: "" });
-  const [showSettings, setShowSettings] = useState(false);
-  const [apiUrl, setApiUrl] = useState(getAiApiBase);
+  const [health, setHealth] = useState({ state: 'idle', text: '' });
   const listRef = useRef(null);
 
   useEffect(() => {
@@ -29,64 +34,41 @@ export default function GeminiAssistant() {
   }, [messages, open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     let active = true;
-    setHealth({ state: "checking", text: "Ověřuji Gemini..." });
+    setHealth({ state: 'checking', text: 'Ověřuji Gemini…' });
     checkZoomAiHealth().then((h) => {
       if (!active) return;
-      if (h.ok) setHealth({ state: "ok", text: "Online (" + (h.model || "Gemini") + ")" });
-      else setHealth({ state: "err", text: h.message || ("Chyba: " + h.code) });
+      if (h.ok) setHealth({ state: 'ok', text: `Online (${h.model || 'Gemini'})` });
+      else setHealth({ state: 'err', text: h.message || `Chyba: ${h.code}` });
     });
     return () => { active = false; };
-  }, [open, apiUrl]);
+  }, [open]);
 
   async function onSend(customText) {
-    const text = (typeof customText === "string" ? customText : input).trim();
+    const text = (typeof customText === 'string' ? customText : input).trim();
     if (!text || loading) return;
-    const nextHistory = [...messages, { role: "user", text }];
-    setMessages(nextHistory);
-    setInput("");
+    const history = messages.slice(-12);
+    setMessages((prev) => [...prev, { role: 'user', text }]);
+    if (typeof customText !== 'string') setInput('');
     setLoading(true);
     try {
-      const reply = await sendZoomAiMessage(text, messages);
-      setMessages([...nextHistory, { role: "model", text: reply }]);
-      setHealth((h) => (h.state === "err" ? { state: "ok", text: "Online" } : h));
+      const reply = await sendZoomAiMessage(text, history);
+      setMessages((prev) => [...prev, { role: 'model', text: reply || 'Bez odpovědi.' }]);
     } catch (err) {
-      setMessages([...nextHistory, { role: "model", text: "Chyba: " + (err?.message || "Nepodařilo se spojit s AI.") }]);
+      setMessages((prev) => [...prev, { role: 'model', text: `⚠️ ${err?.message || 'Chyba komunikace s AI.'}` }]);
     } finally {
       setLoading(false);
     }
   }
 
-  function saveSettings() {
-    setAiApiBase(apiUrl);
-    setShowSettings(false);
-  }
-
-  const safeMessages = Array.isArray(messages) ? messages : [];
-
   if (!open) {
     return (
       <button
         type="button"
-        aria-label="Otevřít Gemini asistenta"
         onClick={() => setOpen(true)}
-        style={{
-          position: "fixed",
-          right: "16px",
-          bottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
-          zIndex: 99999,
-          width: "56px",
-          height: "56px",
-          borderRadius: "9999px",
-          border: "1px solid #38bdf8",
-          background: "linear-gradient(135deg, #0f172a, #1d4ed8)",
-          color: "#ffffff",
-          fontWeight: 700,
-          fontSize: "14px",
-          boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
-          cursor: "pointer",
-        }}
+        aria-label="Otevřít Gemini AI asistenta"
+        className="fixed bottom-20 right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 text-sm font-black text-white shadow-xl border border-white/20 active:scale-95"
       >
         AI
       </button>
@@ -94,91 +76,88 @@ export default function GeminiAssistant() {
   }
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        right: "12px",
-        bottom: "calc(12px + env(safe-area-inset-bottom, 0px))",
-        zIndex: 99999,
-        width: "min(390px, calc(100vw - 24px))",
-        height: "min(560px, calc(100vh - 96px))",
-        display: "flex",
-        flexDirection: "column",
-        background: "#0f172a",
-        color: "#f8fafc",
-        border: "1px solid #334155",
-        borderRadius: "16px",
-        boxShadow: "0 16px 40px rgba(0,0,0,0.6)",
-        overflow: "hidden",
-        fontFamily: "system-ui, -apple-system, sans-serif",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", background: "#1e293b", borderBottom: "1px solid #334155" }}>
-        <div>
-          <div style={{ fontWeight: 700, fontSize: "14px" }}>Zoom-Pro Gemini AI</div>
-          <div style={{ fontSize: "11px", color: health.state === "ok" ? "#4ade80" : health.state === "err" ? "#f87171" : "#94a3b8" }}>
-            {health.text || (isNativeApk() ? "APK režim" : "PWA režim")}
+    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur p-3 max-w-md mx-auto">
+      <header className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-black text-white">Gemini VZT Asistent</p>
+          <p className={`text-[11px] truncate ${health.state === 'ok' ? 'text-emerald-400' : health.state === 'err' ? 'text-rose-400' : 'text-slate-400'}`}>
+            {health.text || 'Připraven'}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMessages([])}
+            className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-slate-300"
+          >
+            Smazat
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-black text-white"
+          >
+            ✕
+          </button>
+        </div>
+      </header>
+
+      <div className="flex gap-1.5 overflow-x-auto py-2 shrink-0">
+        {QUICK_PROMPTS.map((q) => (
+          <button
+            key={q.label}
+            type="button"
+            disabled={loading}
+            onClick={() => onSend(q.text)}
+            className="shrink-0 rounded-full border border-sky-500/30 bg-slate-900 px-3 py-1 text-[11px] font-bold text-sky-300"
+          >
+            {q.label}
+          </button>
+        ))}
+      </div>
+
+      <div ref={listRef} className="flex-1 overflow-y-auto space-y-2 py-2 pr-1">
+        {messages.length === 0 && (
+          <div className="rounded-2xl border border-white/10 bg-slate-900 p-3 text-xs text-slate-400">
+            Zeptej se na výpočty VZT, normy, kolize nebo postup montáže.
           </div>
-        </div>
-        <div style={{ display: "flex", gap: "6px" }}>
-          <button type="button" onClick={() => setShowSettings((v) => !v)} title="URL backendu" style={{ background: "#334155", color: "#fff", border: "none", borderRadius: "8px", padding: "5px 8px", cursor: "pointer", fontSize: "12px" }}>URL</button>
-          <button type="button" onClick={() => setMessages([])} title="Vymazat chat" style={{ background: "#334155", color: "#fff", border: "none", borderRadius: "8px", padding: "5px 8px", cursor: "pointer", fontSize: "12px" }}>Smazat</button>
-          <button type="button" onClick={() => setOpen(false)} title="Zavřít" style={{ background: "#475569", color: "#fff", border: "none", borderRadius: "8px", padding: "5px 9px", cursor: "pointer", fontWeight: 700 }}>X</button>
-        </div>
-      </div>
-
-      {showSettings && (
-        <div style={{ padding: "8px 12px", background: "#172554", borderBottom: "1px solid #334155", display: "flex", gap: "6px" }}>
-          <input
-            value={apiUrl}
-            onChange={(e) => setApiUrl(e.target.value)}
-            placeholder="https://tvuj-backend nebo http://192.168.x.x:3000"
-            style={{ flex: 1, padding: "6px 8px", borderRadius: "8px", border: "1px solid #475569", background: "#0f172a", color: "#fff", fontSize: "12px" }}
-          />
-          <button type="button" onClick={saveSettings} style={{ background: "#2563eb", color: "#fff", border: "none", borderRadius: "8px", padding: "6px 10px", cursor: "pointer", fontSize: "12px" }}>Uložit</button>
-        </div>
-      )}
-
-      <div style={{ display: "flex", gap: "6px", padding: "8px 10px", borderBottom: "1px solid #1e293b", flexWrap: "wrap" }}>
-        <button type="button" onClick={() => setInput("Přepiš do stavebního deníku VZT: ")} style={{ fontSize: "11px", background: "#1e293b", color: "#93c5fd", border: "1px solid #334155", borderRadius: "999px", padding: "4px 8px", cursor: "pointer" }}>Zápis deníku</button>
-        <button type="button" onClick={() => setInput("Spočítej průměr Spiro potrubí pro průtok m3/h: ")} style={{ fontSize: "11px", background: "#1e293b", color: "#93c5fd", border: "1px solid #334155", borderRadius: "999px", padding: "4px 8px", cursor: "pointer" }}>Spiro výpočet</button>
-      </div>
-
-      <div ref={listRef} style={{ flex: 1, overflowY: "auto", padding: "10px", display: "flex", flexDirection: "column", gap: "8px" }}>
-        {safeMessages.length === 0 && (
-          <div style={{ color: "#94a3b8", fontSize: "13px", padding: "8px" }}>Napiš dotaz (VZT, deník, materiál, výpočty)...</div>
         )}
-        {safeMessages.map((m, idx) => (
+        {messages.map((m, i) => (
           <div
-            key={idx}
-            style={{
-              alignSelf: m.role === "user" ? "flex-end" : "flex-start",
-              maxWidth: "86%",
-              padding: "8px 10px",
-              borderRadius: "12px",
-              fontSize: "13px",
-              lineHeight: 1.4,
-              whiteSpace: "pre-wrap",
-              background: m.role === "user" ? "#2563eb" : "#1e293b",
-              color: "#f8fafc",
-            }}
+            key={i}
+            className={`rounded-2xl px-3 py-2 text-xs whitespace-pre-wrap break-words ${
+              m.role === 'user'
+                ? 'ml-8 bg-sky-600 text-white'
+                : 'mr-6 border border-white/10 bg-slate-900 text-slate-100'
+            }`}
           >
             {m.text}
           </div>
         ))}
-        {loading && <div style={{ color: "#93c5fd", fontSize: "12px" }}>Gemini přemýšlí...</div>}
+        {loading && (
+          <div className="mr-6 rounded-2xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-slate-400">
+            Přemýšlím…
+          </div>
+        )}
       </div>
 
-      <form onSubmit={(e) => { e.preventDefault(); onSend(); }} style={{ display: "flex", gap: "6px", padding: "8px", borderTop: "1px solid #334155", background: "#1e293b" }}>
+      <form
+        onSubmit={(e) => { e.preventDefault(); onSend(); }}
+        className="flex gap-2 border-t border-white/10 pt-2.5"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Zeptej se Gemini..."
-          disabled={loading}
-          style={{ flex: 1, padding: "9px 10px", borderRadius: "10px", border: "1px solid #475569", background: "#0f172a", color: "#fff", fontSize: "14px" }}
+          placeholder="Napiš dotaz pro Gemini…"
+          className="flex-1 rounded-xl border border-white/10 bg-slate-900 px-3 py-2.5 text-sm text-white outline-none focus:ring-2 focus:ring-sky-500"
         />
-        <button type="submit" disabled={loading || !input.trim()} style={{ background: "#2563eb", color: "#fff", border: "none", borderRadius: "10px", padding: "0 14px", fontWeight: 700, cursor: "pointer", opacity: loading || !input.trim() ? 0.5 : 1 }}>
-          Odeslat
+        <button
+          type="submit"
+          disabled={loading || !input.trim()}
+          className="rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-black text-white disabled:opacity-50"
+        >
+          Poslat
         </button>
       </form>
     </div>

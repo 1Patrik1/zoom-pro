@@ -1,14 +1,17 @@
 import { Preferences } from '@capacitor/preferences';
 import { get, set, del, update, keys as idbKeys } from 'idb-keyval';
 
-// Preferences pro krátká data (token, user), IDB pro fronty a foto
+export const LOCKED_API_URL = 'https://api.zoom-pro.app';
+
+const SESSION_KEYS = ['token', 'user', 'geofenceSession', 'geofenceConfig', 'gpsAttendanceEnabled'];
+
 export const store = {
   async setToken(t) { await Preferences.set({ key: 'token', value: t || '' }); },
   async getToken() { const { value } = await Preferences.get({ key: 'token' }); return value || null; },
   async setUser(u) { await Preferences.set({ key: 'user', value: JSON.stringify(u || null) }); },
   async getUser() { const { value } = await Preferences.get({ key: 'user' }); try { return JSON.parse(value); } catch { return null; } },
-  async setApiUrl(u) { await Preferences.set({ key: 'apiUrl', value: u }); },
-  async getApiUrl() { const { value } = await Preferences.get({ key: 'apiUrl' }); return value || 'https://api.zoom-pro.app'; },
+  async setApiUrl() { /* Backend URL je bezpečnostně uzamčena na produkci */ },
+  async getApiUrl() { return LOCKED_API_URL; },
   async setAlarmMelody(value) { await Preferences.set({ key: 'alarmMelody', value: value || 'siren' }); },
   async getAlarmMelody() { const { value } = await Preferences.get({ key: 'alarmMelody' }); return value || 'siren'; },
   async setGpsAttendanceEnabled(enabled) { await Preferences.set({ key: 'gpsAttendanceEnabled', value: enabled ? 'true' : 'false' }); },
@@ -17,7 +20,17 @@ export const store = {
   async getGeofenceSession() { const { value } = await Preferences.get({ key: 'geofenceSession' }); try { return JSON.parse(value); } catch { return null; } },
   async setGeofenceConfig(config) { await Preferences.set({ key: 'geofenceConfig', value: JSON.stringify(config || null) }); },
   async getGeofenceConfig() { const { value } = await Preferences.get({ key: 'geofenceConfig' }); try { return JSON.parse(value); } catch { return null; } },
-  async clear() { await Preferences.clear(); }
+  async setBioEmail(email) { await Preferences.set({ key: 'bio_email', value: String(email || '') }); },
+  async getBioEmail() { const { value } = await Preferences.get({ key: 'bio_email' }); return value || null; },
+  // Bezpecne odhlaseni: smaze pouze session klice, nerozbije ostatni nastaveni ani nativni pluginy
+  async clearSession() {
+    for (const key of SESSION_KEYS) {
+      await Preferences.remove({ key }).catch(() => {});
+    }
+  },
+  async clear() {
+    await this.clearSession();
+  }
 };
 
 export const queue = {

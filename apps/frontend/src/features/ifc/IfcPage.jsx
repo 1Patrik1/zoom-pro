@@ -56,6 +56,9 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
 
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
   const [elements, setElements] = useState(INITIAL_MULTI_ELEMENTS);
+  const [ifcModels, setIfcModels] = useState([]);
+  const [selectedModelId, setSelectedModelId] = useState('');
+  const [modelsLoading, setModelsLoading] = useState(false);
   const [selectedGuid, setSelectedGuid] = useState(null);
   const [selectedCollisionId, setSelectedCollisionId] = useState(null);
   const [showCollisions, setShowCollisions] = useState(true);

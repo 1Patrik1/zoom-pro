@@ -1,170 +1,208 @@
 import { useEffect, useState } from 'react';
-import { Server, LogOut, Trash2, Bell } from 'lucide-react';
+import { LogOut, Trash2, Bell, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { store, queue } from '../lib/storage.js';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Device } from '@capacitor/device';
 import { api } from '../lib/api.js';
-import { registerPush } from '../lib/push.js';
-
-// ONBOARDING: první spuštění musí nastavit adresu serveru — jinak appka volá
-// neexistující https://api.zoom-pro.app. Wizard se ukáže, dokud uživatel adresu neuloží.
-export function ApiUrlOnboarding({ onDone }) {
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const save = async () => {
-    let u = url.trim();
-    if (!u) return;
-    if (!/^https?:\/\//i.test(u)) u = `http://${u}`;
-    u = u.replace(/\/+$/, '');
-    setBusy(true);
-    try {
-      await store.setApiUrl(u);
-      onDone?.(u);
-    } finally { setBusy(false); }
-  };
-
-  return (
-    <div style={{ minHeight: '100vh', background: '#0f172a', display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: 24, gap: 14 }}>
-      <h1 style={{ color: '#f8fafc', fontSize: 22, fontWeight: 900 }}>Vítejte v Zoom Pro</h1>
-      <p style={{ color: '#94a3b8', fontSize: 13 }}>
-        Zadejte adresu serveru, kde běží vaše Zoom Pro instance (např. <b>http://192.168.1.10:5000</b>).
-      </p>
-      <input
-        value={url}
-        onChange={(e) => setUrl(e.target.value)}
-        placeholder="http://adresa-serveru:5000"
-        autoCapitalize="none"
-        autoCorrect="off"
-        keyboardType="url"
-        style={{ background: '#1e293b', color: '#f8fafc', borderRadius: 14, padding: '14px 16px', fontSize: 15, borderWidth: 1, borderColor: '#334155' }}
-      />
-      <button
-        onClick={save}
-        disabled={busy || !url.trim()}
-        style={{ background: '#2563eb', color: '#fff', borderRadius: 14, padding: '14px 16px', fontSize: 15, fontWeight: 800, opacity: busy || !url.trim() ? 0.5 : 1 }}
-      >
-        {busy ? 'Ukládám…' : 'Připojit se'}
-      </button>
-      <p style={{ color: '#64748b', fontSize: 11 }}>
-        Adresu najdete v admin konzoli serveru, nebo ji zjistěte od správce. Půjde kdykoli změnit v Nastavení.
-      </p>
-    </div>
-  );
-}
+import { registerPush, ensureLocalNotifications } from '../lib/push.js';
+import { roleLabel } from '../lib/rbac.js';
 
 export function SettingsScreen({ user, token, onUserUpdated, onLogout }) {
-  const [apiUrl, setApiUrl] = useState('');
   const [device, setDevice] = useState(null);
-  const [pushToken, setPushToken] = useState('');
   const [pushEnabled, setPushEnabled] = useState(false);
   const [alarmMelody, setAlarmMelody] = useState('siren');
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [savingContacts, setSavingContacts] = useState(false);
+  const [busyAction, setBusyAction] = useState('');
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   useEffect(() => {
-    store.getApiUrl().then(setApiUrl);
-    store.getAlarmMelody().then(setAlarmMelody);
+    store.getAlarmMelody().then(setAlarmMelody).catch(() => {});
     Device.getInfo().then(setDevice).catch(() => {});
   }, []);
 
-  const saveApi = async () => { await store.setApiUrl(apiUrl); setMsg('Uloženo.'); setTimeout(() => setMsg(''), 1200); };
+  const flash = (text, isErr = false) => {
+    if (isErr) { setErr(text); setMsg(''); }
+    else { setMsg(text); setErr(''); }
+  };
+
+  const onMelodyChange = async (value) => {
+    setAlarmMelody(value);
+    try {
+      await store.setAlarmMelody(value);
+      flash('Melodie alarmu uložena.');
+    } catch (e) {
+      flash(e?.message || 'Nepodařilo se uložit melodii.', true);
+    }
+  };
 
   const saveContacts = async () => {
-    setSavingContacts(true); setMsg('');
+    setSavingContacts(true);
+    setMsg('');
+    setErr('');
     try {
-      const result = await api.request('/api/users/profile', { method: 'POST', token, body: {
-        email, phone,
-        firstName: user?.firstName || '', lastName: user?.lastName || '',
-        employmentType: user?.employmentType || 'INTERNAL',
-        ico: user?.ico || '', dic: user?.dic || '', street: user?.street || '', city: user?.city || '', zip: user?.zip || ''
-      } });
-      await onUserUpdated?.({ ...user, ...(result.user || {} ) });
-      setEmail(result.user?.email || email);
-      setPhone(result.user?.phone || '');
-      setMsg('Kontaktní údaje uloženy.');
-    } catch (error) { setMsg(error.message || 'Uložení kontaktních údajů selhalo.'); }
-    finally { setSavingContacts(false); }
+      const result = await api.request('/api/users/profile', {
+        method: 'POST',
+        token,
+        body: {
+          email: email.trim(),
+          phone: phone.trim(),
+          firstName: user?.firstName || '',
+          lastName: user?.lastName || '',
+          employmentType: user?.employmentType || 'INTERNAL',
+          ico: user?.ico || '',
+          dic: user?.dic || '',
+          street: user?.street || '',
+          city: user?.city || '',
+          zip: user?.zip || ''
+        }
+      });
+      await onUserUpdated?.({ ...user, ...(result?.user || {}) });
+      setEmail(result?.user?.email || email);
+      setPhone(result?.user?.phone || phone);
+      flash('Kontaktní údaje uloženy.');
+    } catch (error) {
+      flash(error?.message || 'Uložení kontaktních údajů selhalo.', true);
+    } finally {
+      setSavingContacts(false);
+    }
   };
 
   const clearQueue = async () => {
-    const items = await api.visibleQueue();
-    for (const it of items) await queue.remove(it.key);
-    setMsg('Fronta vymazána.'); setTimeout(() => setMsg(''), 1200);
+    setBusyAction('queue');
+    try {
+      const items = await api.visibleQueue();
+      for (const it of items) await queue.remove(it.key);
+      flash(`Fronta vymazána (${items.length} položek).`);
+    } catch (e) {
+      flash(e?.message || 'Vymazání fronty selhalo.', true);
+    } finally {
+      setBusyAction('');
+    }
   };
 
   const enablePush = async () => {
+    setBusyAction('push');
     try {
       const result = await registerPush(token);
-      if (!result.ok) { setMsg(result.reason === 'denied' ? 'Povolte oznámení v nastavení telefonu.' : `Push se nepodařilo aktivovat: ${result.reason}`); return; }
-      setPushToken(result.token);
+      if (!result?.ok) {
+        flash(result?.reason === 'denied'
+          ? 'Povolte oznámení pro Zoom Pro v nastavení telefonu.'
+          : `Oznámení se nepodařilo aktivovat: ${result?.reason || 'neznámá chyba'}`, true);
+        return;
+      }
       setPushEnabled(true);
-      setMsg('Upozornění na telefon jsou aktivní.');
-    } catch (e) { setMsg('Push chyba: ' + e.message); }
+      flash(result.message || 'Upozornění na telefon jsou aktivní.');
+    } catch (e) {
+      flash('Chyba notifikací: ' + (e?.message || 'neznámá chyba'), true);
+    } finally {
+      setBusyAction('');
+    }
   };
 
   const testLocalNotif = async () => {
-    await LocalNotifications.requestPermissions();
-    await LocalNotifications.schedule({
-      notifications: [{ id: 1, title: 'Zoom Pro', body: 'Test notifikace ✅', schedule: { at: new Date(Date.now() + 2000) } }]
-    });
+    setBusyAction('notif');
+    try {
+      const ready = await ensureLocalNotifications();
+      if (!ready.ok) {
+        flash('Povolte oznámení pro Zoom Pro v nastavení telefonu.', true);
+        return;
+      }
+      await LocalNotifications.schedule({
+        notifications: [{
+          id: Math.floor(Date.now() % 2147483000),
+          title: 'Zoom Pro',
+          body: 'Test notifikace funguje.',
+          channelId: 'zoom-pro-alerts'
+        }]
+      });
+      flash('Testovací oznámení bylo odesláno.');
+    } catch (e) {
+      flash('Lokální oznámení nelze naplánovat: ' + (e?.message || 'neznámá chyba'), true);
+    } finally {
+      setBusyAction('');
+    }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24">
       <header><h2 className="text-xl font-black">Nastavení</h2></header>
+
+      {msg && (
+        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs text-emerald-200 flex items-center gap-2">
+          <CheckCircle2 size={14} className="shrink-0" /> {msg}
+        </div>
+      )}
+      {err && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/20 p-3 text-xs text-rose-200">{err}</div>
+      )}
 
       <div className="card space-y-2">
         <p className="text-xs font-black text-slate-300">Melodie alarmu</p>
-        <select value={alarmMelody} onChange={async (event) => { setAlarmMelody(event.target.value); await store.setAlarmMelody(event.target.value); }} className="w-full rounded-xl bg-slate-800 px-3 py-3 text-white">
-          <option value="siren">Siréna</option><option value="bell">Zvonek</option><option value="pulse">Krátké tóny</option>
+        <select value={alarmMelody} onChange={(e) => onMelodyChange(e.target.value)} className="w-full rounded-xl bg-slate-800 px-3 py-3 text-white">
+          <option value="siren">Siréna</option>
+          <option value="bell">Zvonek</option>
+          <option value="pulse">Krátké tóny</option>
         </select>
       </div>
 
       <div className="card space-y-2">
-        <p className="text-xs font-black text-slate-300">Účet</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-black text-slate-300">Účet a oprávnění</p>
+          <span className="chip">{roleLabel(user)}</span>
+        </div>
         {(user?.firstName || user?.lastName) && <p className="text-sm font-bold">{[user.firstName, user.lastName].filter(Boolean).join(' ')}</p>}
         <div className="space-y-2 pt-2">
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Přihlašovací e-mail" className="w-full rounded-xl bg-slate-800 px-3 py-3 text-white" />
           <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Telefonní číslo" className="w-full rounded-xl bg-slate-800 px-3 py-3 text-white" />
-          <button disabled={savingContacts} onClick={saveContacts} className="btn-ghost w-full disabled:opacity-50">{savingContacts ? 'Ukládám…' : 'Uložit e-mail a telefon'}</button>
+          <button type="button" disabled={savingContacts} onClick={saveContacts} className="btn-ghost w-full disabled:opacity-50">
+            {savingContacts ? 'Ukládám…' : 'Uložit e-mail a telefon'}
+          </button>
         </div>
-        <p className="text-xs text-slate-400">Role: {user?.role}</p>
-      </div>
-
-      <div className="card">
-        <p className="flex items-center gap-2 text-xs font-black text-slate-300"><Server size={14} /> Server URL</p>
-        <input value={apiUrl} onChange={(e) => setApiUrl(e.target.value)}
-          className="mt-2 w-full rounded-2xl bg-slate-800 px-3 py-3 text-white" />
-        <button onClick={saveApi} className="btn-ghost w-full mt-2">Uložit</button>
       </div>
 
       <div className="card space-y-2">
         <p className="flex items-center gap-2 text-xs font-black text-slate-300"><Bell size={14} /> Notifikace</p>
-        <p className="text-xs text-slate-400">Zprávy z projektového chatu a další systémová upozornění se zobrazí v oznámeních telefonu.</p>
-        <button onClick={enablePush} className="btn-ghost w-full">{pushEnabled ? 'Obnovit registraci telefonu' : 'Zapnout upozornění na telefonu'}</button>
-        <button onClick={testLocalNotif} className="btn-ghost w-full">Test lokální notifikace</button>
-        {pushToken && <p className="text-xs text-emerald-300">Telefon je zaregistrován pro push oznámení.</p>}
+        <p className="text-xs text-slate-400">Upozornění z chatu projektů a kolizí na telefonu.</p>
+        <button type="button" disabled={busyAction === 'push'} onClick={enablePush} className="btn-ghost w-full disabled:opacity-50">
+          {busyAction === 'push' ? 'Aktivuji…' : pushEnabled ? 'Obnovit oznámení' : 'Zapnout upozornění na telefonu'}
+        </button>
+        <button type="button" disabled={busyAction === 'notif'} onClick={testLocalNotif} className="btn-ghost w-full disabled:opacity-50">
+          {busyAction === 'notif' ? 'Odesílám…' : 'Test lokální notifikace'}
+        </button>
       </div>
 
       <div className="card space-y-2">
-        <p className="text-xs font-black text-slate-300">Údržba</p>
-        <button onClick={clearQueue} className="btn-ghost w-full text-rose-300"><Trash2 size={14} /> Vymazat sync frontu</button>
+        <p className="flex items-center gap-2 text-xs font-black text-slate-300"><ShieldCheck size={14} className="text-emerald-400" /> Zabezpečené připojení</p>
+        <p className="text-xs text-slate-400">Aplikace je bezpečně uzamčena na oficiální cloud Zoom Pro (TLS).</p>
+        <button type="button" disabled={busyAction === 'queue'} onClick={clearQueue} className="btn-ghost w-full text-rose-300 disabled:opacity-50">
+          <Trash2 size={14} /> Vymazat offline sync frontu
+        </button>
       </div>
 
       {device && (
-        <div className="card text-xs text-slate-400">
-          <p>Model: {device.model}</p>
-          <p>OS: {device.operatingSystem} {device.osVersion}</p>
-          <p>Platform: {device.platform}</p>
+        <div className="card text-xs text-slate-400 space-y-0.5">
+          <p>Zařízení: {device.model || 'Neznámé'}</p>
+          <p>Systém: {device.operatingSystem} {device.osVersion}</p>
         </div>
       )}
 
-      <button onClick={onLogout} className="btn w-full bg-rose-600 text-white"><LogOut size={16} /> Odhlásit</button>
-
-      {msg && <p className="text-center text-sm text-slate-300">{msg}</p>}
+      {!confirmLogout ? (
+        <button type="button" onClick={() => setConfirmLogout(true)} className="btn w-full bg-rose-600 text-white">
+          <LogOut size={16} /> Odhlásit se
+        </button>
+      ) : (
+        <div className="card border-rose-500/40 bg-rose-950/30 space-y-2">
+          <p className="text-xs font-bold text-rose-200">Opravdu se chceš odhlásit z účtu {user?.email}?</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setConfirmLogout(false)} className="btn-ghost text-xs">Zrušit</button>
+            <button type="button" onClick={onLogout} className="btn bg-rose-600 text-white text-xs">Ano, odhlásit</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

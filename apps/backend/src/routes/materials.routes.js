@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { auth } from '../middleware/auth.js';
+import { requireRole } from '../middleware/require-role.js';
 import { asyncHandler } from '../middleware/async-handler.js';
 import { materialsService } from '../services/materials.service.js';
 
@@ -16,12 +17,12 @@ router.get('/', auth, asyncHandler(async (req, res) => {
   res.json(rows);
 }));
 
-router.post('/', auth, asyncHandler(async (req, res) => {
+router.post('/', auth, requireRole('SUPERADMIN', 'ADMINISTRACE'), asyncHandler(async (req, res) => {
   const item = await materialsService.create(req.user, req.body);
   res.status(201).json(item);
 }));
 
-router.post('/seed', auth, asyncHandler(async (req, res) => {
+router.post('/seed', auth, requireRole('SUPERADMIN', 'ADMINISTRACE'), asyncHandler(async (req, res) => {
   const items = req.body.items || [];
   const seeded = await materialsService.seed(req.user, items);
   res.json({ seeded });

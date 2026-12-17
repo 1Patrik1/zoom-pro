@@ -70,14 +70,14 @@ export function RedukceCalc() {
       const slantA = Math.sqrt(L * L + diffB * diffB);
       const slantB = Math.sqrt(L * L + diffA * diffA);
       const area = (((A1 + A2) / 2) * slantA * 2 + ((B1 + B2) / 2) * slantB * 2) / 1e6;
-      const angle = Math.atan(Math.max(diffA, diffB) / L) * 180 / Math.PI;
+      const angle = L > 0 ? Math.atan(Math.max(diffA, diffB) / L) : 0 * 180 / Math.PI;
       return { areaM2: area, angleDeg: angle };
     }
     if (type === 'round-round') {
       const R1 = Number(f.d1) / 2, R2 = Number(f.d2) / 2;
       const s = Math.sqrt((R1 - R2) ** 2 + L * L);
       const area = (Math.PI * (R1 + R2) * s) / 1e6;
-      const angle = Math.atan(Math.abs(R1 - R2) / L) * 180 / Math.PI;
+      const angle = L > 0 ? Math.atan(Math.abs(R1 - R2) / L) : 0 * 180 / Math.PI;
       return { areaM2: area, angleDeg: angle };
     }
     // rect -> round
@@ -87,7 +87,7 @@ export function RedukceCalc() {
     const equivD1 = (A1 + B1) / 2;
     const s = Math.sqrt(((equivD1 - D2) / 2) ** 2 + L * L);
     const area = (((perimRect + perimRound) / 2) * s) / 1e6;
-    const angle = Math.atan(Math.abs(equivD1 - D2) / 2 / L) * 180 / Math.PI;
+    const angle = L > 0 ? Math.atan(Math.abs(equivD1 - D2) / 2 / L) : 0 * 180 / Math.PI;
     return { areaM2: area, angleDeg: angle };
   }, [f, type]);
 

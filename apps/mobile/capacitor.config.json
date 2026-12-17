@@ -2,12 +2,11 @@
   "appId": "app.zoompro.monter",
   "appName": "Zoom Pro Montér",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "backgroundColor": "#0f172a",
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "captureInput": true,
-    "webContentsDebuggingEnabled": true
+    "webContentsDebuggingEnabled": false
   },
   "ios": {
     "contentInset": "always"
@@ -20,13 +19,28 @@
       "androidScaleType": "CENTER_CROP",
       "showSpinner": false
     },
-    "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] },
-    "LocalNotifications": { "smallIcon": "ic_stat_icon" },
-    "Camera": { "androidPromptType": "camera" },
-    "Geolocation": { "permissions": ["location"] }
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_launcher",
+      "iconColor": "#0ea5e9"
+    },
+    "Camera": {
+      "androidPromptType": "camera"
+    },
+    "Geolocation": {
+      "permissions": [
+        "location"
+      ]
+    }
   },
   "server": {
     "androidScheme": "https",
-    "cleartext": true
+    "cleartext": false
   }
 }
