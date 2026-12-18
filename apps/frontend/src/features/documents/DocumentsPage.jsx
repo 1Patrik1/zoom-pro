@@ -1,3 +1,4 @@
+import { DigitalProtocolsPanel } from './DigitalProtocolsPanel.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
 import { DocumentDetailPanel } from './DocumentDetailPanel.jsx';
@@ -205,6 +206,8 @@ function StatCard({ title, value, tone }) {
     <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
       <p className="text-xs font-black uppercase tracking-widest text-slate-500">{title}</p>
       <p className={`mt-3 text-2xl font-black ${tone}`}>{value}</p>
+    
+      <DigitalProtocolsPanel token={token} />
     </div>
   );
 }

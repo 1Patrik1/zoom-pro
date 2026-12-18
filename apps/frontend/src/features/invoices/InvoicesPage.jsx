@@ -1,3 +1,4 @@
+import { FinanceExtrasPanel } from './FinanceExtrasPanel.jsx';
 import { useMemo, useState } from 'react';
 import { MonterInvoicesPanel } from './MonterInvoicesPanel.jsx';
 import { userDisplayName } from '../../utils/user-name.js';
@@ -310,6 +311,8 @@ function MiniMetric({ label, value }) {
     <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
       <p className="text-xs font-black uppercase tracking-widest text-slate-500">{label}</p>
       <p className="mt-2 text-sm font-black text-white">{value}</p>
+    
+      <FinanceExtrasPanel token={token} projects={db?.projects || []} invoices={db?.invoices || []} />
     </div>
   );
 }
