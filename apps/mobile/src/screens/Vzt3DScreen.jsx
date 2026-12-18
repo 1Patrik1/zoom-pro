@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, RotateCcw, Layers, AlertTriangle, Plus, Trash2, ArrowRightLeft } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { queue } from '../lib/storage.js';
 import {
   DISCIPLINES, SHAPES, PART_TYPES, STANDARD_DIAMETERS, STANDARD_ANGLES,
   DEFAULT_3D_STATE, STORAGE_3D_KEY, getDiscipline, normalize3DState,
@@ -188,6 +189,8 @@ export function Vzt3DScreen({ token }) {
   const [collisions, setCollisions] = useState([]);
   const [showCollisions, setShowCollisions] = useState(true);
   const [showRouteInWebgl, setShowRouteInWebgl] = useState(false);
+  const [poBusy, setPoBusy] = useState(false);
+  const [poStatus, setPoStatus] = useState('');
 
   const canvasRef = useRef(null);
   const iframeRef = useRef(null);
@@ -237,6 +240,36 @@ export function Vzt3DScreen({ token }) {
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
   });
+
+  const sendProductionOrder = async () => {
+    if (!st.items?.length || poBusy) return;
+    setPoBusy(true);
+    setPoStatus('');
+    const payload = {
+      source: '3D_BOM_APK',
+      note: '1-Click z 3D TZB mobilu',
+      items: st.items.map((it) => ({
+        name: it.label || it.part || 'VZT díl',
+        sku: it.sku || '',
+        discipline: it.discipline || st.discipline || 'vzt',
+        shape: it.shape || st.shape || 'round',
+        qty: Number(it.qty || 1),
+        surfaceArea: Number(it.areaM2 || it.surfaceArea || 0),
+        weight: Number(it.kg || it.weight || 0)
+      }))
+    };
+    try {
+      const resp = await api.request('/api/vzt/production-order', { method: 'POST', token, body: payload });
+      const po = resp?.productionOrder || {};
+      const r = po.reservation || {};
+      setPoStatus(`Zakázka ${po.orderNumber || ''} (${po.status || 'OK'}) · Sklad: ${r.reservedCount || 0} rezervováno, ${r.shortageCount || 0} chybí.`);
+    } catch (err) {
+      await queue.push({ path: '/api/vzt/production-order', opts: { method: 'POST', body: payload } }).catch(() => {});
+      setPoStatus('Offline režim: výrobní zakázka uložena do fronty k odeslání.');
+    } finally {
+      setPoBusy(false);
+    }
+  };
 
   // Render Offline 3D Canvas
   useEffect(() => {
@@ -523,6 +556,15 @@ export function Vzt3DScreen({ token }) {
             <p className="text-xs font-black uppercase tracking-wider text-slate-300">Sestava / BOM ({st.items.length} dílů)</p>
             <p className="text-xs text-cyan-300 font-bold">{bomTotals.area.toFixed(2)} m² · {bomTotals.kg.toFixed(1)} kg</p>
           </div>
+          <button
+            type="button"
+            disabled={poBusy}
+            onClick={sendProductionOrder}
+            className="mt-2 w-full rounded-xl bg-cyan-500 py-2 text-xs font-black text-slate-950 disabled:opacity-50"
+          >
+            {poBusy ? 'Odesílám zakázku...' : '1-Click Výrobní zakázka & sklad'}
+          </button>
+          {poStatus && <p className="mt-1.5 text-[11px] text-emerald-300">{poStatus}</p>}
           <div className="space-y-1.5">
             {st.items.map((it, idx) => (
               <div key={it.id || idx} className="flex items-center justify-between gap-2 rounded-xl bg-slate-950 px-3 py-2 text-xs">

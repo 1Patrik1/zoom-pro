@@ -136,8 +136,59 @@ export function BomPanel({ db, token, selectedProjectId = '', onSelectProject, o
     }
   }
 
+
+  async function handleCreateProductionOrder() {
+    if (!filteredComponents.length || busy) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const payload = {
+        projectId: selectedProjectId || null,
+        source: '3D_BOM_PWA',
+        note: '1-Click výrobní zakázka z BOM',
+        items: filteredComponents.map((c) => ({
+          name: c.name || c.type || 'VZT díl',
+          sku: c.sku || '',
+          discipline: c.medium || 'vzt',
+          shape: c.shape || 'round',
+          qty: Number(c.qty || c.quantity || 1),
+          surfaceArea: Number(c.surfaceArea || 0),
+          weight: Number(c.weight || 0)
+        }))
+      };
+      const data = await api.post('/api/vzt/production-order', payload, token);
+      const po = data?.productionOrder || {};
+      const resv = po.reservation || {};
+      setMessage(`Zakázka ${po.orderNumber || ''} (${po.status || 'OK'}) — rezervováno: ${resv.reservedCount || 0}, chybí skladem: ${resv.shortageCount || 0}.`);
+      if (onReload) await onReload();
+    } catch (err) {
+      setError(err?.message || 'Nepodařilo se odeslat výrobní zakázku.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-500/25 bg-cyan-950/20 p-3">
+        <div className="text-xs">
+          <p className="font-bold text-cyan-200">Výroba & rezervace skladu z BOM</p>
+          <p className="text-slate-400">Odešle {totals.count} položek ({totals.area} m², {totals.weight} kg) a ověří sklad.</p>
+        </div>
+        <button
+          type="button"
+          disabled={busy || !filteredComponents.length}
+          onClick={handleCreateProductionOrder}
+          className="rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-black text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+        >
+          {busy ? 'Odesílám...' : '1-Click Výrobní zakázka & sklad'}
+        </button>
+      </div>
+      {message && <p className="rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200">{message}</p>}
+      {error && <p className="rounded-xl border border-rose-500/30 bg-rose-950/30 px-3 py-2 text-xs text-rose-200">{error}</p>}
+
       {/* KPI souhrn */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
