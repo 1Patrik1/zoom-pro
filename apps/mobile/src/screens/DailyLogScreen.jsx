@@ -66,6 +66,26 @@ export function DailyLogScreen({ token }) {
     finally { setLoading(false); }
   };
 
+
+  const [dePreview, setDePreview] = useState('');
+  const [parseBusy, setParseBusy] = useState(false);
+
+  const runVoiceParseCzDe = async () => {
+    const txt = String(content || '').trim();
+    if (!txt || parseBusy) return;
+    setParseBusy(true);
+    try {
+      const res = await api.request('/api/logs/parse-voice', { method: 'POST', token, body: { text: txt } });
+      if (res?.translatedDe) {
+        setDePreview(`DE: ${res.translatedDe}\n${res.summaryDe || ''}`);
+      }
+    } catch {
+      setDePreview('Nelze rozebrat diktát offline — zkontroluj připojení.');
+    } finally {
+      setParseBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <header>
