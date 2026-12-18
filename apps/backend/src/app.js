@@ -12,6 +12,7 @@ import projectsRoutes from './routes/projects.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import saasRoutes from './routes/saas.routes.js';
 import logsRoutes from './routes/logs.routes.js';
+import protocolsRoutes from './routes/protocols.routes.js';
 import invoicesRoutes from './routes/invoices.routes.js';
 import inventoryRoutes from './routes/inventory.routes.js';
 import assistantRoutes from './routes/assistant.routes.js';
@@ -84,6 +85,7 @@ export function createApp() {
   app.use('/api/users', usersRoutes);
   app.use('/api/saas', saasRoutes);
   app.use('/api/logs', logsRoutes);
+  app.use('/api/protocols', protocolsRoutes);
   app.use('/api/invoices', invoicesRoutes);
   app.use('/api/inventory', inventoryRoutes);
   app.use('/api/assistant', assistantRoutes);
