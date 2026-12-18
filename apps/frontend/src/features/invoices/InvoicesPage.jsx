@@ -266,6 +266,7 @@ function StatCard({ title, value, tone, compact = false }) {
     <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
       <p className="text-xs font-black uppercase tracking-widest text-slate-500">{title}</p>
       <p className={`mt-3 ${compact ? 'text-xl' : 'text-2xl'} font-black ${tone}`}>{value}</p>
+      <FinanceExtrasPanel token={token} projects={db?.projects || []} invoices={db?.invoices || []} />
     </div>
   );
 }
@@ -311,8 +312,6 @@ function MiniMetric({ label, value }) {
     <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
       <p className="text-xs font-black uppercase tracking-widest text-slate-500">{label}</p>
       <p className="mt-2 text-sm font-black text-white">{value}</p>
-    
-      <FinanceExtrasPanel token={token} projects={db?.projects || []} invoices={db?.invoices || []} />
-    </div>
+</div>
   );
 }

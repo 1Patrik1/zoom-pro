@@ -15,7 +15,7 @@ export function DigitalProtocolsPanel({ token }) {
   async function loadProtocols() {
     if (!token) return;
     try {
-      const data = await api.get('/api/protocols', token);
+      const data = await api.get('protocols', token);
       setProtocols(Array.isArray(data?.protocols) ? data.protocols : []);
     } catch (e) {
       setError(e?.message || 'Nepodařilo se načíst protokoly.');
@@ -33,7 +33,7 @@ export function DigitalProtocolsPanel({ token }) {
     setError('');
     setMessage('');
     try {
-      const data = await api.post('/api/protocols', {
+      const data = await api.post('protocols', token, {
         type: 'LEAK_TEST_EN12237',
         title,
         measuredData: {
@@ -42,7 +42,7 @@ export function DigitalProtocolsPanel({ token }) {
           leakageLs: Number(leakageLs),
           targetClass
         }
-      }, token);
+      });
       const p = data?.protocol || {};
       setMessage(`Vytvořen protokol ${p.protocolNumber || ''} — výsledek: ${p.result || 'OK'}`);
       await loadProtocols();

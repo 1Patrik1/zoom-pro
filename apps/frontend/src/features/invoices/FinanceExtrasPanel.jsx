@@ -14,7 +14,7 @@ export function FinanceExtrasPanel({ token, projects = [], invoices = [] }) {
     setBusy(true);
     setError('');
     try {
-      const data = await api.get(`/api/finance/projects/${projectId}/margin`, token);
+      const data = await api.get(`finance/projects/${projectId}/margin`, token);
       setMargin(data?.margin || null);
     } catch (e) {
       setError(e?.message || 'Nepodařilo se načíst marži.');
@@ -28,7 +28,7 @@ export function FinanceExtrasPanel({ token, projects = [], invoices = [] }) {
     setBusy(true);
     setError('');
     try {
-      const data = await api.post(`/api/finance/projects/${projectId}/portal-token`, { daysValid: 14 }, token);
+      const data = await api.post(`finance/projects/${projectId}/portal-token`, token, { daysValid: 14 });
       setPortalUrl(data?.portalPath || '');
     } catch (e) {
       setError(e?.message || 'Nepodařilo se vytvořit odkaz na portál.');
