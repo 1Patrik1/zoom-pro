@@ -156,7 +156,7 @@ export default function App() {
       case 'documents':
         return <DocumentsPage token={auth.token} />;
       case 'vykresy':
-        return <PlanViewerPage db={db} token={auth.token} />;
+        return <PlanViewerPage db={db} token={auth.token} onNavigateTab={setTab} />;
       case 'ifc-bim':
         return <IfcPage db={db} token={auth.token} onNavigateTab={setTab} />;
       case 'imports':

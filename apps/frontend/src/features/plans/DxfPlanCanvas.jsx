@@ -1,3 +1,4 @@
+import { fileUrlToText } from './planDataUrl.js';
 import { useEffect, useRef, useState } from 'react';
 
 /**
@@ -18,12 +19,10 @@ export function DxfPlanCanvas({ fileUrl, onMarkerClick, children }) {
       setLoading(true);
       setError('');
       try {
-        const [{ default: DxfParser }, response] = await Promise.all([
+        const [{ default: DxfParser }, text] = await Promise.all([
           import('dxf-parser'),
-          fetch(fileUrl)
+          fileUrlToText(fileUrl)
         ]);
-        if (!response.ok) throw new Error('DXF soubor se nepodařilo stáhnout');
-        const text = await response.text();
         if (cancelled) return;
 
         const parser = new DxfParser();
@@ -110,9 +109,12 @@ function drawDxf(canvas, containerWidth, dxf) {
 
   for (const entity of entities) {
     ctx.beginPath();
-    if (entity.type === 'LINE' && entity.start && entity.end) {
-      const [x1, y1] = toCanvas(entity.start.x, entity.start.y);
-      const [x2, y2] = toCanvas(entity.end.x, entity.end.y);
+    if (entity.type === 'LINE') {
+      const startPt = entity.start || entity.vertices?.[0];
+      const endPt = entity.end || entity.vertices?.[1];
+      if (!startPt || !endPt) continue;
+      const [x1, y1] = toCanvas(startPt.x, startPt.y);
+      const [x2, y2] = toCanvas(endPt.x, endPt.y);
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();

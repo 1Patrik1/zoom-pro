@@ -48,6 +48,7 @@ export function Ifc3DViewer({
   onDeleteElement = null,
   showCollisions = true,
   showPlanGrid = true,
+  underlayPlan = null,
   height = '520px'
 }) {
   const mountRef = useRef(null);
@@ -56,9 +57,11 @@ export function Ifc3DViewer({
   const cameraRef = useRef(null);
   const groupRef = useRef(null);
   const collisionGroupRef = useRef(null);
+  const underlayGroupRef = useRef(null);
   const meshMapRef = useRef(new Map());
 
   const [wireframe, setWireframe] = useState(false);
+  const [showUnderlay, setShowUnderlay] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [disciplineFilter, setDisciplineFilter] = useState('ALL');
   const [hoveredElement, setHoveredElement] = useState(null);
@@ -334,6 +337,7 @@ export function Ifc3DViewer({
 
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(el.pos[0], el.pos[1], el.pos[2]);
+      if (Number.isFinite(el.rotationY)) mesh.rotation.y = el.rotationY;
       mesh.userData = el;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -349,6 +353,42 @@ export function Ifc3DViewer({
       meshMapRef.current.set(el.guid, mesh);
     });
   }, [processedElements, selectedGuid, wireframe, disciplineFilter]);
+
+  // Vykreslení reálného 2D výkresu jako kalibrovaného podkladu ve 3D prostoru
+  useEffect(() => {
+    if (!underlayGroupRef.current) return;
+    const uGroup = underlayGroupRef.current;
+    while (uGroup.children.length > 0) {
+      const obj = uGroup.children[0];
+      obj.geometry?.dispose?.();
+      obj.material?.map?.dispose?.();
+      obj.material?.dispose?.();
+      uGroup.remove(obj);
+    }
+    if (!showUnderlay || !underlayPlan?.dataUrl) return;
+
+    let disposed = false;
+    const loader = new THREE.TextureLoader();
+    loader.load(underlayPlan.dataUrl, (texture) => {
+      if (disposed || !underlayGroupRef.current) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const geo = new THREE.PlaneGeometry(underlayPlan.widthM || 16, underlayPlan.depthM || 11);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        opacity: underlayPlan.opacity ?? 0.92,
+        side: THREE.DoubleSide
+      });
+      const plane = new THREE.Mesh(geo, mat);
+      plane.position.y = 0.02;
+      uGroup.add(plane);
+    });
+    return () => { disposed = true; };
+  }, [underlayPlan, showUnderlay]);
 
   // Vykreslení kolizních bodů ve 3D scéně
   useEffect(() => {
@@ -447,6 +487,18 @@ export function Ifc3DViewer({
           <Layers className="w-3.5 h-3.5" />
           Drátový
         </button>
+
+        {underlayPlan?.dataUrl && (
+          <button
+            onClick={() => setShowUnderlay(!showUnderlay)}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors font-medium ${
+              showUnderlay ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            {showUnderlay ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            2D Podklad
+          </button>
+        )}
 
         {selectedGuid && onDeleteElement && (
           <button

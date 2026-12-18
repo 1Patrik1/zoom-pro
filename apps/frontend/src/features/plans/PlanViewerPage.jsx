@@ -5,7 +5,7 @@ import { PlanUploadForm } from './PlanUploadForm.jsx';
 import { DISCIPLINE_LABELS, FORMAT_LABELS, PLAN_DISCIPLINES } from './planFormat.js';
 import { fileToDataUrl } from './fileToDataUrl.js';
 
-export function PlanViewerPage({ db, token }) {
+export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   const projects = db?.projects || [];
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -108,6 +108,18 @@ export function PlanViewerPage({ db, token }) {
     }
   }
 
+  function handleOpenIn3D(autoConvert = false) {
+    if (!selectedPlan) return;
+    try {
+      sessionStorage.setItem('zoompro:pending-plan-3d', JSON.stringify({
+        planId: selectedPlan.id,
+        projectId: selectedPlan.projectId,
+        autoConvert
+      }));
+    } catch { /* ignore storage quota */ }
+    onNavigateTab('ifc-bim');
+  }
+
   async function handleCanvasClick({ positionX, positionY, pageNumber: markerPage }) {
     if (!selectedPlan) return;
     const text = window.prompt('Text značky na výkresu:');
@@ -188,10 +200,30 @@ export function PlanViewerPage({ db, token }) {
                     {selectedPlan.fileName ? ` • ${selectedPlan.fileName}` : ''}
                   </p>
                 </div>
-                <label className="cursor-pointer rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800">
-                  Nahrát novou verzi
-                  <input type="file" accept=".pdf,.dxf,.dwg,image/*" onChange={handleUploadVersion} className="hidden" />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedPlan.format !== 'DWG' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenIn3D(true)}
+                        className="rounded-xl bg-sky-600 px-3 py-2 text-xs font-black text-white shadow-lg shadow-sky-600/20 hover:bg-sky-500"
+                      >
+                        Převést 2D → 3D (BIM / IFC)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenIn3D(false)}
+                        className="rounded-xl border border-sky-500/40 bg-sky-950/30 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-900/40"
+                      >
+                        Otevřít jako 3D podklad
+                      </button>
+                    </>
+                  )}
+                  <label className="cursor-pointer rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800">
+                    Nahrát novou verzi
+                    <input type="file" accept=".pdf,.dxf,.dwg,image/*" onChange={handleUploadVersion} className="hidden" />
+                  </label>
+                </div>
               </div>
 
               {selectedPlan.format === 'PDF' && pageCount > 1 && (

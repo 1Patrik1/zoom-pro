@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
+import { buildPlanUnderlayTexture, convertPlanTo3D } from './plan2dTo3d.js';
 
 // Multi-profesní demonstrační prvky (VZT, Voda, Topení, Elektro)
 const INITIAL_MULTI_ELEMENTS = [
@@ -52,7 +53,15 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
   const projects = db?.projects || [];
   const collisions = db?.collisions || [];
   const inventoryItems = db?.inventoryItems || [];
-  const plans = db?.plans || [];
+  const [projectPlans, setProjectPlans] = useState(db?.plans || []);
+  const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [underlayPlan, setUnderlayPlan] = useState(null);
+  const [convertBusy, setConvertBusy] = useState(false);
+  const [convertDiscipline, setConvertDiscipline] = useState('VZT');
+  const [convertScale, setConvertScale] = useState('100');
+  const [convertElevation, setConvertElevation] = useState('2.8');
+  const [replaceDemoOnConvert, setReplaceDemoOnConvert] = useState(true);
+  const plans = projectPlans;
 
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || '');
   const [elements, setElements] = useState(INITIAL_MULTI_ELEMENTS);
@@ -83,6 +92,104 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     diameterMm: 250,
     lengthMm: 2000
   });
+
+  // Načtení reálných výkresů z /api/plans + zpracování prokliku z Výkresů (2D -> 3D)
+  useEffect(() => {
+    let active = true;
+    async function loadPlansForIfc() {
+      if (!token) return;
+      try {
+        const suffix = selectedProjectId ? `?projectId=${encodeURIComponent(selectedProjectId)}` : '';
+        const rows = await api.get(`plans${suffix}`, token);
+        if (!active) return;
+        const list = Array.isArray(rows) ? rows : [];
+        setProjectPlans(list);
+
+        let pending = null;
+        try {
+          const raw = sessionStorage.getItem('zoompro:pending-plan-3d');
+          if (raw) {
+            pending = JSON.parse(raw);
+            sessionStorage.removeItem('zoompro:pending-plan-3d');
+          }
+        } catch { /* ignore */ }
+
+        const targetPlan = (pending?.planId && list.find((p) => p.id === pending.planId)) || list[0] || null;
+        if (targetPlan) {
+          setSelectedPlanId(targetPlan.id);
+          if (pending?.planId === targetPlan.id) {
+            if (pending.autoConvert) {
+              await runPlan2dTo3d(targetPlan, true);
+            } else if (targetPlan.format === 'PDF' || targetPlan.format === 'IMAGE') {
+              const u = await buildPlanUnderlayTexture(targetPlan, { scaleDenom: Number(convertScale) || 100 });
+              if (active) {
+                setUnderlayPlan(u);
+                setMsg(`2D výkres „${targetPlan.title}“ načten jako 3D podklad (${u.widthM}×${u.depthM} m).`);
+              }
+            }
+          }
+        }
+      } catch {
+        // Necháme stávající seznam, pokud /api/plans není dostupné
+      }
+    }
+    loadPlansForIfc();
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, selectedProjectId]);
+
+  async function runPlan2dTo3d(planOverride = null, forceReplace = null) {
+    const plan = planOverride || projectPlans.find((p) => p.id === selectedPlanId);
+    if (!plan) {
+      setMsg('Nejprve vyberte nahraný 2D výkres (PDF, DXF nebo obrázek).');
+      return;
+    }
+    setConvertBusy(true);
+    try {
+      let markers = [];
+      if (token && plan.id) {
+        try {
+          const m = await api.get(`plans/${plan.id}/markers`, token);
+          if (Array.isArray(m)) markers = m;
+        } catch { /* ignore */ }
+      }
+      const res = await convertPlanTo3D(plan, markers, {
+        discipline: convertDiscipline,
+        scaleDenom: Number(convertScale) || 100,
+        elevationM: Number(convertElevation) || 2.8
+      });
+      if (res.underlay) setUnderlayPlan(res.underlay);
+      const shouldReplace = forceReplace !== null ? forceReplace : replaceDemoOnConvert;
+      if (res.elements?.length) {
+        setElements((prev) => (shouldReplace ? res.elements : [...res.elements, ...prev]));
+        setSelectedGuid(res.elements[0].guid);
+      }
+      setMsg(res.summary);
+    } catch (err) {
+      setMsg(`Chyba 2D→3D převodu: ${err?.message || err}`);
+    } finally {
+      setConvertBusy(false);
+    }
+  }
+
+  async function handleLoadUnderlayOnly() {
+    const plan = projectPlans.find((p) => p.id === selectedPlanId);
+    if (!plan) {
+      setMsg('Vyberte PDF nebo obrázkový výkres pro 3D podklad.');
+      return;
+    }
+    setConvertBusy(true);
+    try {
+      const u = await buildPlanUnderlayTexture(plan, { scaleDenom: Number(convertScale) || 100 });
+      if (!u) throw new Error('Pro 3D podklad vyberte PDF nebo obrázek (pro DXF použijte 2D→3D převod).');
+      setUnderlayPlan(u);
+      setMsg(`2D podklad „${plan.title}“ zobrazen ve 3D (${u.widthM}×${u.depthM} m).`);
+    } catch (err) {
+      setMsg(`Chyba načtení 2D podkladu: ${err?.message || err}`);
+    } finally {
+      setConvertBusy(false);
+    }
+  }
 
   // Filtrované kolize pro aktuální projekt
   const projectCollisions = useMemo(() => {
