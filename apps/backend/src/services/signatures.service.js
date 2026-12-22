@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { signaturesRepo } from '../repositories/signatures.repo.js';
 import { HttpError } from '../utils/http-error.js';
 
@@ -27,5 +28,31 @@ export const signaturesService = {
       signerId
     });
     return result.rows[0];
+  },
+  async signRequest(companyId, requestId, actorUserId, payload = {}) {
+    const signatureDataUrl = typeof payload.signatureDataUrl === 'string' ? payload.signatureDataUrl.trim() : '';
+    if (!signatureDataUrl.startsWith('data:image/')) {
+      throw new HttpError(400, 'Chybí platný grafický podpis (data:image/...).');
+    }
+    if (signatureDataUrl.length > 350000) {
+      throw new HttpError(400, 'Obrázek podpisu je příliš velký.');
+    }
+    const signerName = typeof payload.signerName === 'string' ? payload.signerName.trim().slice(0, 120) : '';
+    const signedAt = new Date().toISOString();
+    const signatureHash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify({ companyId, requestId, actorUserId, signerName, signatureDataUrl, signedAt }))
+      .digest('hex');
+
+    const result = await signaturesRepo.signRequest(companyId, requestId, {
+      signatureDataUrl,
+      signatureHash,
+      signerName
+    });
+    const updated = result.rows[0];
+    if (!updated) {
+      throw new HttpError(404, 'Podpisová žádost nebyla nalezena.');
+    }
+    return updated;
   }
 };

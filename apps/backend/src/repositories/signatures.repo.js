@@ -37,5 +37,18 @@ export const signaturesRepo = {
        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7::signature_level_enum, 'PENDING', $8, NOW(), NOW()) RETURNING *`,
       [payload.companyId, payload.documentId || null, payload.providerId, payload.signerId, payload.signerEmail || null, payload.signerName, payload.signatureLevel, payload.expiresAt || null]
     );
+  },
+  signRequest(companyId, requestId, { signatureDataUrl, signatureHash, signerName }) {
+    return query(
+      `UPDATE "SignatureRequest"
+       SET status = 'SIGNED',
+           "signatureDataUrl" = $3,
+           "signatureHash" = $4,
+           "signerName" = COALESCE(NULLIF($5, ''), "signerName"),
+           "updatedAt" = NOW()
+       WHERE id = $1 AND "companyId" = $2
+       RETURNING *`,
+      [requestId, companyId, signatureDataUrl, signatureHash, signerName || '']
+    );
   }
 };

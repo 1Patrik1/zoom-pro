@@ -3,15 +3,34 @@ import { api } from '../../api/client.js';
 import { SignatureRequestDetailPanel } from './SignatureRequestDetailPanel.jsx';
 
 const LEVELS = ['INTERNAL_APPROVAL', 'SIMPLE', 'ADVANCED', 'QUALIFIED', 'ELECTRONIC_SEAL', 'TIMESTAMP_ONLY'];
-const LEVEL_LABELS = { INTERNAL_APPROVAL: 'Interní schválení', SIMPLE: 'Jednoduchý elektronický podpis', ADVANCED: 'Pokročilý elektronický podpis', QUALIFIED: 'Kvalifikovaný elektronický podpis', ELECTRONIC_SEAL: 'Elektronická pečeť', TIMESTAMP_ONLY: 'Časové razítko' };
+const LEVEL_LABELS = {
+  INTERNAL_APPROVAL: 'Interní schválení',
+  SIMPLE: 'Jednoduchý elektronický podpis',
+  ADVANCED: 'Pokročilý elektronický podpis',
+  QUALIFIED: 'Kvalifikovaný elektronický podpis',
+  ELECTRONIC_SEAL: 'Elektronická pečeť',
+  TIMESTAMP_ONLY: 'Časové razítko'
+};
+
+const STATUS_LABELS = {
+  PENDING: 'Čeká na podpis',
+  SENT: 'Odesláno',
+  VIEWED: 'Zobrazeno',
+  SIGNED: 'Podepsáno',
+  DECLINED: 'Odmítnuto',
+  EXPIRED: 'Vypršelo',
+  CANCELLED: 'Zrušeno'
+};
 
 export function SignaturesPage({ token }) {
   const [providers, setProviders] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [documents, setDocuments] = useState([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [selectedRequestId, setSelectedRequestId] = useState('');
+  const [selectedProviderId, setSelectedProviderId] = useState('');
 
   async function loadData() {
     setLoading(true);
@@ -25,6 +44,7 @@ export function SignaturesPage({ token }) {
       const requestRows = Array.isArray(requestResult) ? requestResult : [];
       setProviders(providerRows);
       setRequests(requestRows);
+      setSelectedProviderId((current) => current || providerRows.find((p) => p.isDefault)?.id || providerRows[0]?.id || '');
       setSelectedRequestId((current) => {
         if (requestRows.some((item) => item.id === current)) return current;
         return requestRows[0]?.id || '';
@@ -38,6 +58,13 @@ export function SignaturesPage({ token }) {
 
   useEffect(() => {
     loadData();
+    if (!token) return;
+    api.get('documents', token)
+      .then((res) => {
+        const list = Array.isArray(res) ? res : Array.isArray(res?.documents) ? res.documents : [];
+        setDocuments(list);
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -57,7 +84,7 @@ export function SignaturesPage({ token }) {
     try {
       const result = await api.post('signatures/requests', token, {
         documentId: form.documentId.value || null,
-        providerId: form.providerId.value,
+        providerId: selectedProviderId || form.providerId.value,
         signerId: form.signerId.value || null,
         signerEmail: form.signerEmail.value || null,
         signerName: form.signerName.value,
@@ -82,26 +109,65 @@ export function SignaturesPage({ token }) {
         <StatCard title="Podepsané" value={stats.signed} tone="text-sky-400" />
       </section>
 
-      <section className="grid gap-6 2xl:grid-cols-[420px_minmax(0,1fr)_420px]">
+      <section className="grid gap-6 2xl:grid-cols-[420px_minmax(0,1fr)_440px]">
         <div className="space-y-6">
           <form onSubmit={handleSubmit} className="space-y-3 rounded-3xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-lg font-black text-blue-400">Nový podpisový požadavek</h2>
             <p className="text-sm text-slate-400">Žádost může mířit na konkrétní dokument nebo vzniknout jako samostatný podpisový proces.</p>
-            <input name="documentId" placeholder="documentId" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
-            <select name="providerId" required defaultValue={providers.find((provider) => provider.isDefault)?.id || ''} className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
-              <option value="">-- poskytovatel podpisu --</option>
-              {providers?.map((provider) => <option key={provider.id} value={provider.id}>{provider.name || provider.displayName || provider.providerKey}</option>)}
-            </select>
-            <input name="signerId" placeholder="signerId (volitelně)" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
-            <input name="signerName" required placeholder="Jméno podepisujícího" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
-            <input name="signerEmail" type="email" placeholder="E-mail podepisujícího" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
-            <select name="signatureLevel" defaultValue="INTERNAL_APPROVAL" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
-              {LEVELS.map((level) => <option key={level} value={level}>{LEVEL_LABELS[level]}</option>)}
-            </select>
-            <input name="expiresAt" type="datetime-local" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-bold text-slate-300">Dokument (volitelně)</span>
+              <select name="documentId" defaultValue="" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
+                <option value="">-- bez vazby na dokument --</option>
+                {documents.map((doc) => (
+                  <option key={doc.id} value={doc.id}>{doc.title || doc.fileName || doc.id}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-bold text-slate-300">Poskytovatel podpisu</span>
+              <select
+                name="providerId"
+                required
+                value={selectedProviderId}
+                onChange={(e) => setSelectedProviderId(e.target.value)}
+                className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none"
+              >
+                <option value="">-- vyber poskytovatele podpisu --</option>
+                {providers?.map((provider) => (
+                  <option key={provider.id} value={provider.id}>{provider.name || provider.displayName || provider.providerKey}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-bold text-slate-300">Jméno podepisujícího</span>
+              <input name="signerName" required placeholder="Např. Jan Novák" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-bold text-slate-300">E-mail podepisujícího</span>
+              <input name="signerEmail" type="email" placeholder="jan.novak@firma.cz" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-bold text-slate-300">Úroveň podpisu</span>
+              <select name="signatureLevel" defaultValue="INTERNAL_APPROVAL" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none">
+                {LEVELS.map((level) => <option key={level} value={level}>{LEVEL_LABELS[level]}</option>)}
+              </select>
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-bold text-slate-300">Platnost žádosti do (volitelně)</span>
+              <input name="expiresAt" type="datetime-local" className="w-full rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-sm text-white outline-none" />
+            </label>
+
+            <input name="signerId" type="hidden" value="" />
+
             {message && <div className="rounded-2xl border border-emerald-900 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-300">{message}</div>}
             {error && <div className="rounded-2xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm text-rose-300">{error}</div>}
-            <button className="w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black uppercase text-white">Vytvořit podpisový požadavek</button>
+            <button className="w-full rounded-2xl bg-blue-600 px-4 py-3 text-sm font-black uppercase text-white hover:bg-blue-500">Vytvořit podpisový požadavek</button>
           </form>
 
           <div className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
@@ -119,7 +185,7 @@ export function SignaturesPage({ token }) {
                       <p className="text-xs text-slate-500">{provider.providerKey}</p>
                     </div>
                     <div className="text-right">
-                      <p className={`text-xs font-black ${provider.isDefault ? 'text-emerald-400' : 'text-slate-400'}`}>{provider.isDefault ? 'Default' : 'Secondary'}</p>
+                      <p className={`text-xs font-black ${provider.isDefault ? 'text-emerald-400' : 'text-slate-400'}`}>{provider.isDefault ? 'Výchozí' : 'Sekundární'}</p>
                       <p className={`text-xs ${provider.isActive ? 'text-emerald-400' : 'text-rose-400'}`}>{provider.isActive ? 'Aktivní' : 'Neaktivní'}</p>
                     </div>
                   </div>
@@ -134,21 +200,29 @@ export function SignaturesPage({ token }) {
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-black text-amber-400">Historie podpisových žádostí</h3>
-              <p className="text-sm text-slate-400">Klikni na žádost pro detail, sign URL a vazbu na dokument/export.</p>
+              <p className="text-sm text-slate-400">Klikni na žádost pro detail, podpisové pole a ověření SHA-256 otisku.</p>
             </div>
             <button onClick={loadData} className="rounded-2xl border border-slate-700 px-4 py-2 text-sm font-bold text-slate-300">Obnovit</button>
           </div>
           <div className="space-y-3">
             {requests?.map((request) => (
-              <div key={request.id} onClick={() => setSelectedRequestId(request.id)} className={`cursor-pointer rounded-2xl border p-4 ${selectedRequestId === request.id ? 'border-blue-700 bg-blue-950/20' : 'border-slate-800 bg-slate-950'}`}>
+              <div
+                key={request.id}
+                onClick={() => setSelectedRequestId(request.id)}
+                className={`cursor-pointer rounded-2xl border p-4 transition ${selectedRequestId === request.id ? 'border-blue-700 bg-blue-950/20' : 'border-slate-800 bg-slate-950 hover:border-slate-700'}`}
+              >
                 <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
                   <div>
                     <p className="font-black text-white">{request.signerName}</p>
-                    <p className="text-xs text-slate-500">{request.providerName || request.providerId} • {request.signatureLevel}</p>
+                    <p className="text-xs text-slate-500">
+                      {request.providerName || request.providerId} • {LEVEL_LABELS[request.signatureLevel] || request.signatureLevel}
+                    </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-xs font-black text-blue-400">{request.status}</p>
-                    <p className="text-xs text-slate-500">{request.createdAt ? new Date(request.createdAt).toLocaleString() : '-'}</p>
+                    <p className={`text-xs font-black ${request.status === 'SIGNED' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      {STATUS_LABELS[request.status] || request.status}
+                    </p>
+                    <p className="text-xs text-slate-500">{request.createdAt ? new Date(request.createdAt).toLocaleString('cs-CZ') : '-'}</p>
                   </div>
                 </div>
               </div>
@@ -157,7 +231,7 @@ export function SignaturesPage({ token }) {
           </div>
         </div>
 
-        <SignatureRequestDetailPanel item={selectedRequest} />
+        <SignatureRequestDetailPanel item={selectedRequest} token={token} onSigned={loadData} />
       </section>
     </div>
   );

@@ -36,4 +36,5 @@ router.post('/internal/captures', auth, requireActiveSigner, capturePermission, 
 router.get('/providers', auth, requireCapability('signatures.request'), asyncHandler(async (req, res) => res.json(await signaturesService.listProviders(req.user.companyId))));
 router.get('/requests', auth, requireCapability('signatures.request'), asyncHandler(async (req, res) => res.json(await signaturesService.listRequests(req.user.companyId))));
 router.post('/requests', auth, requireCapability('signatures.request'), validateRequest({ body: validators.signatureRequestCreate }), asyncHandler(async (req, res) => res.status(201).json(await signaturesService.createRequest(req.user.companyId, req.user.id, req.body))));
+router.post('/requests/:id/sign', auth, requireCapability('signatures.request'), asyncHandler(async (req, res) => res.json(await signaturesService.signRequest(req.user.companyId, req.params.id, req.user.id, req.body))));
 export default router;
