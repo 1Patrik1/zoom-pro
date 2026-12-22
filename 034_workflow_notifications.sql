@@ -106,7 +106,6 @@ CREATE TABLE IF NOT EXISTS "NotificationPreference" (
   CONSTRAINT "NotificationPref_unique" UNIQUE ("userId", channel, eventType)
 );
 
-COMMIT;
 
 -- -----------------------------------------------------------------------------
 -- Granulární capabilities pro workflow modul (konvence dle 002/025/026)
@@ -131,5 +130,9 @@ SELECT gen_random_uuid(), 'VEDOUCI'::role_enum, p.id, TRUE
 FROM "Permission" p
 WHERE p.key = 'workflow.read'
 ON CONFLICT (role, "permissionId") DO NOTHING;
+
+DROP TRIGGER IF EXISTS trg_workflow_template_updated_at ON "WorkflowTemplate";
+CREATE TRIGGER trg_workflow_template_updated_at BEFORE UPDATE ON "WorkflowTemplate"
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 COMMIT;

@@ -185,4 +185,16 @@ CREATE TABLE IF NOT EXISTS "TakeoffMappingRule" (
 
 CREATE INDEX IF NOT EXISTS "idx_TakeoffMappingRule_company" ON "TakeoffMappingRule" ("companyId", active);
 
+DROP TRIGGER IF EXISTS trg_ifc_model_updated_at ON "IfcModel";
+CREATE TRIGGER trg_ifc_model_updated_at BEFORE UPDATE ON "IfcModel"
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_takeoff_item_updated_at ON "TakeoffItem";
+CREATE TRIGGER trg_takeoff_item_updated_at BEFORE UPDATE ON "TakeoffItem"
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_takeoff_mapping_rule_updated_at ON "TakeoffMappingRule";
+CREATE TRIGGER trg_takeoff_mapping_rule_updated_at BEFORE UPDATE ON "TakeoffMappingRule"
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
 COMMIT;

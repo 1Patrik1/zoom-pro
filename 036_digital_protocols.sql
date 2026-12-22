@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS "DigitalProtocol" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "companyId" uuid NOT NULL REFERENCES "Company"(id) ON DELETE CASCADE,
@@ -21,3 +23,5 @@ CREATE INDEX IF NOT EXISTS idx_digital_protocol_company_created
   ON "DigitalProtocol" ("companyId", "createdAt" DESC);
 CREATE INDEX IF NOT EXISTS idx_digital_protocol_project
   ON "DigitalProtocol" ("projectId");
+
+COMMIT;

@@ -1,3 +1,5 @@
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS "ProductionOrder" (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "companyId" uuid NOT NULL REFERENCES "Company"(id) ON DELETE CASCADE,
@@ -18,3 +20,5 @@ CREATE INDEX IF NOT EXISTS idx_production_order_company_created
   ON "ProductionOrder" ("companyId", "createdAt" DESC);
 CREATE INDEX IF NOT EXISTS idx_production_order_project
   ON "ProductionOrder" ("projectId");
+
+COMMIT;

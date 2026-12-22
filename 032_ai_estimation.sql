@@ -51,7 +51,6 @@ CREATE INDEX IF NOT EXISTS "idx_AiProposal_company_status" ON "AiProposal" ("com
 CREATE INDEX IF NOT EXISTS "idx_AiProposal_run" ON "AiProposal" ("runId");
 CREATE INDEX IF NOT EXISTS "idx_AiProposal_project" ON "AiProposal" ("projectId", "createdAt" DESC);
 
-COMMIT;
 
 -- -----------------------------------------------------------------------------
 -- Granulární capabilities pro AI asistenta (konvence dle 002/025)
