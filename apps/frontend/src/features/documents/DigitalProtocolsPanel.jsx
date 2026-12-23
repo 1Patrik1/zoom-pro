@@ -356,6 +356,7 @@ export function DigitalProtocolsPanel({ token }) {
                 <td className="py-2 pr-3 text-slate-100">{p.title}</td>
                 <td className="py-2 pr-3 text-slate-300">
                   <div>{p.signerName || '-'}</div>
+                  {p.signatureDataUrl && <img src={p.signatureDataUrl} alt="Podpis protokolu" className="mt-1 h-12 max-w-40 rounded border border-slate-700 bg-white object-contain" />}
                   <div className={`text-[10px] ${p.signedAt ? 'text-emerald-400' : 'text-slate-500'}`}>
                     {p.signedAt ? `Podepsáno ${new Date(p.signedAt).toLocaleString('cs-CZ')}` : 'Bez grafického podpisu'}
                   </div>

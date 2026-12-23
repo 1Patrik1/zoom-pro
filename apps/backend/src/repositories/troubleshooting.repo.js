@@ -13,14 +13,14 @@ export const troubleshootingRepo = {
       [companyId, projectId]
     );
   },
-  create({ companyId, projectId, userId, title, description, imageUrl, category, severity, relatedMaterials, relatedAttendances }) {
+  create({ companyId, projectId, userId, title, description, imageUrl, category, severity, relatedMaterials, relatedAttendances, signatureDataUrl, signerName, signedAt }) {
     return query(
       `INSERT INTO "ProjectTroubleshooting" (
         id, "companyId", "projectId", "userId", title, description, "imageUrl", category, severity,
-        "relatedMaterials", "relatedAttendances", "createdAt", "updatedAt"
+        "relatedMaterials", "relatedAttendances", "signatureDataUrl", "signerName", "signedAt", "createdAt", "updatedAt"
       ) VALUES (
         gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8,
-        $9::jsonb, $10::jsonb, NOW(), NOW()
+        $9::jsonb, $10::jsonb, $11, $12, $13, NOW(), NOW()
       )
       RETURNING *`,
       [
@@ -33,7 +33,10 @@ export const troubleshootingRepo = {
         category || 'OTHER',
         severity || 'INFO',
         JSON.stringify(relatedMaterials || []),
-        JSON.stringify(relatedAttendances || [])
+        JSON.stringify(relatedAttendances || []),
+        signatureDataUrl || null,
+        signerName || null,
+        signedAt || null
       ]
     );
   },

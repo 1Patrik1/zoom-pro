@@ -133,7 +133,7 @@ export default function App() {
       case 'kolize':
         return <CollisionsPage db={db} token={auth.token} user={auth.user} />;
       case 'projekt-asistent':
-        return <ProjectAssistantPage db={db} token={auth.token} />;
+        return <ProjectAssistantPage db={db} token={auth.token} user={auth.user} />;
       case 'tlak':
         return <PrintPage db={db} token={auth.token} />;
       case 'licence':

@@ -1,6 +1,7 @@
 import { FinanceExtrasPanel } from './FinanceExtrasPanel.jsx';
 import { useMemo, useState } from 'react';
 import { MonterInvoicesPanel } from './MonterInvoicesPanel.jsx';
+import { SignaturePadBox } from '../signatures/SignaturePadBox.jsx';
 import { userDisplayName } from '../../utils/user-name.js';
 import { IncomeTaxPanel } from '../../../../../shared/IncomeTaxPanel.jsx';
 
@@ -27,6 +28,10 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
   const [autoMessage, setAutoMessage] = useState('');
   const [autoError, setAutoError] = useState('');
   const [manualError, setManualError] = useState('');
+  const [manualSignature, setManualSignature] = useState('');
+  const [manualSignatureKey, setManualSignatureKey] = useState(0);
+  const [autoSignature, setAutoSignature] = useState('');
+  const [autoSignatureKey, setAutoSignatureKey] = useState(0);
   const [autoForm, setAutoForm] = useState({
     employeeId: user.role === 'MONTER' ? user.id : '',
     projectId: '',
@@ -67,9 +72,13 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
         note: event.target.note.value,
         currency: event.target.currency.value,
         vatRate: event.target.vatRate.value,
-        employeeId: user.role === 'MONTER' ? user.id : (event.target.employeeId?.value || null)
+        employeeId: user.role === 'MONTER' ? user.id : (event.target.employeeId?.value || null),
+        signatureDataUrl: manualSignature || undefined,
+        signerName: userDisplayName(user)
       });
       event.target.reset();
+      setManualSignature('');
+      setManualSignatureKey((key) => key + 1);
       setManualMessage('Faktura byla vystavena.');
     } catch (error) {
       setManualError(error.message || 'Vystavení faktury selhalo');
@@ -90,8 +99,12 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
         logRate: autoForm.logRate,
         bonusAmount: autoForm.bonusAmount,
         currency: autoForm.currency,
-        note: autoForm.note
+        note: autoForm.note,
+        signatureDataUrl: autoSignature || undefined,
+        signerName: userDisplayName(user)
       });
+      setAutoSignature('');
+      setAutoSignatureKey((key) => key + 1);
       setAutoMessage('Automatická faktura podle docházky a práce byla vytvořena.');
     } catch (error) {
       setAutoError(error.message || 'Automatická faktura selhala');
@@ -149,6 +162,7 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
               <InputField name="vatRate" label="DPH %" type="number" step="0.1" defaultValue="0" />
             </div>
             <TextAreaField name="note" label="Poznámka" placeholder="Co fakturuješ / interní komentář" rows={3} />
+            <SignaturePadBox key={manualSignatureKey} onChange={setManualSignature} label="Podpis faktury (prstem nebo myší)" />
             {manualMessage && <MessageBox tone="success">{manualMessage}</MessageBox>}
             {manualError && <MessageBox tone="error">{manualError}</MessageBox>}
             <button className="rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-black uppercase text-white">Vystavit ručně</button>
@@ -193,6 +207,7 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
             </SelectField>
 
             <TextAreaField label="Poznámka do faktury" value={autoForm.note} onChange={(event) => setAutoForm((current) => ({ ...current, note: event.target.value }))} rows={3} placeholder="Např. montáž, servis, pohotovost, přesčasy" />
+            <SignaturePadBox key={autoSignatureKey} onChange={setAutoSignature} label="Podpis automatické faktury (prstem nebo myší)" />
 
             <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-300">
               <p className="font-bold text-white">Jak to funguje</p>
@@ -227,6 +242,7 @@ export function InvoicesPage({ user, db, token, onCreate, onAutoCreate, onPay })
                   <p className="text-xs text-slate-500">Vytvořeno: {formatDate(invoice.createdAt)} • Splatnost: {formatDate(invoice.dueDate)}</p>
                   {(invoice.periodFrom || invoice.periodTo) && <p className="text-xs text-slate-400">Období: {formatDate(invoice.periodFrom)} – {formatDate(invoice.periodTo)}</p>}
                   {invoice.note && <p className="text-sm text-slate-300">{invoice.note}</p>}
+                  {invoice.signatureDataUrl && <div className="mt-3"><p className="text-xs text-emerald-300">Podepsal: {invoice.signerName || '—'} {invoice.signedAt ? `· ${formatDate(invoice.signedAt)}` : ''}</p><img src={invoice.signatureDataUrl} alt="Podpis faktury" className="mt-1 h-16 max-w-56 rounded border border-slate-700 bg-white object-contain" /></div>}
                 </div>
 
                 <div className="text-right">

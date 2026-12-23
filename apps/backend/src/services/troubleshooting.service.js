@@ -1,5 +1,6 @@
 import { troubleshootingRepo } from '../repositories/troubleshooting.repo.js';
 import { syncRepo } from '../repositories/sync.repo.js';
+import { normalizeSignature } from '../utils/signature.js';
 
 function n(value) {
   const parsed = Number(value);
@@ -51,6 +52,7 @@ export const troubleshootingService = {
   },
 
   async create(user, payload) {
+    const signature = normalizeSignature(payload.signatureDataUrl, payload.signerName, user.name || user.email);
     const result = await troubleshootingRepo.create({
       companyId: user.companyId,
       projectId: payload.projectId,
@@ -61,7 +63,8 @@ export const troubleshootingService = {
       category: payload.category || detectCategory(payload.title + ' ' + payload.description),
       severity: payload.severity || detectSeverity(payload.title + ' ' + payload.description),
       relatedMaterials: payload.relatedMaterials || [],
-      relatedAttendances: payload.relatedAttendances || []
+      relatedAttendances: payload.relatedAttendances || [],
+      ...signature
     });
     const row = result.rows[0];
     const answer = generateAnswer({

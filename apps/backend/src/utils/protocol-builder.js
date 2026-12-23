@@ -45,7 +45,8 @@ export function computeProtocolHash(payload = {}) {
     signerName: payload.signerName || '',
     gpsLat: payload.gpsLat ?? null,
     gpsLng: payload.gpsLng ?? null,
-    signedAt: payload.signedAt || ''
+    signedAt: payload.signedAt || '',
+    signatureHash: payload.signatureDataUrl ? crypto.createHash('sha256').update(payload.signatureDataUrl).digest('hex') : ''
   });
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }

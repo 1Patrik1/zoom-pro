@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Camera, Compass, Sparkles, Wand2 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { userDisplayName } from '../../utils/user-name.js';
+import { SignaturePadBox } from '../signatures/SignaturePadBox.jsx';
 
 const CATEGORY_LABEL = {
   COLLISION: 'Kolize',
@@ -57,13 +58,15 @@ function resizeImageDataUrl(dataUrl, maxSize = 1400, quality = 0.78) {
   });
 }
 
-export function ProjectAssistantPage({ db, token }) {
+export function ProjectAssistantPage({ db, token, user }) {
   const projects = db.projects || [];
   const issues = db.troubleshooting || [];
   const [projectId, setProjectId] = useState(projects[0]?.id || '');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [signatureDataUrl, setSignatureDataUrl] = useState('');
+  const [signatureKey, setSignatureKey] = useState(0);
   const [analysis, setAnalysis] = useState(null);
   const [context, setContext] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -142,14 +145,19 @@ export function ProjectAssistantPage({ db, token }) {
         category: analysis?.category,
         severity: analysis?.severity,
         relatedMaterials: context?.projectMaterials || [],
-        relatedAttendances: context?.projectAttendance || []
+        relatedAttendances: context?.projectAttendance || [],
+        signatureDataUrl: signatureDataUrl || undefined,
+        signerName: user?.name || user?.email
       };
-      await api.post('troubleshooting', token, payload);
+      const savedIssue = await api.post('troubleshooting', token, payload);
+      const issue = savedIssue?.item || savedIssue;
       setTitle('');
       setDescription('');
       setImageUrl('');
+      setSignatureDataUrl('');
+      setSignatureKey((key) => key + 1);
       setAnalysis(null);
-      setInfo('AI troubleshooting se uložil do projektu.');
+      setInfo(`Hlášení se uložilo do projektu${issue?.signedAt ? ' včetně podpisu' : ''}.`);
     } catch (err) {
       setError(err.message || 'Odeslání troubleshootingu selhalo.');
     } finally {
@@ -188,6 +196,8 @@ export function ProjectAssistantPage({ db, token }) {
               Popis problému
               <textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={5} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none" placeholder="Co se stalo, kde, za jakých podmínek?" />
             </label>
+
+            <SignaturePadBox key={signatureKey} onChange={setSignatureDataUrl} label="Podpis reklamace / hlášení (prstem nebo myší)" />
 
             <div className="flex flex-wrap gap-3">
               <button type="button" onClick={() => fileRef.current?.click()} className="rounded-2xl border border-slate-700 px-4 py-2 text-sm font-bold text-slate-200">
@@ -275,6 +285,7 @@ export function ProjectAssistantPage({ db, token }) {
                 <p className="mt-2 text-lg font-bold text-white">{issue.title}</p>
                 <p className="mt-2 text-sm text-slate-200">{issue.description}</p>
                 {issue.imageUrl ? <img src={issue.imageUrl} className="mt-3 max-h-56 rounded-2xl object-cover" alt={issue.title} /> : null}
+                {issue.signatureDataUrl ? <div className="mt-3"><p className="text-xs font-bold">Podepsal: {issue.signerName || issue.authorName || issue.authorEmail || '—'} {issue.signedAt ? `· ${new Date(issue.signedAt).toLocaleString('cs-CZ')}` : ''}</p><img src={issue.signatureDataUrl} alt="Podpis reklamace" className="mt-1 h-14 max-w-48 rounded border border-slate-700 bg-white object-contain" /></div> : null}
               </div>
               <div className="text-right">
                 <p className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">{userDisplayName(issue)}</p>

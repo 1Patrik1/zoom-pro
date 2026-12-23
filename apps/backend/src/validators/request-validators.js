@@ -314,7 +314,10 @@ export const validators = {
       requiredString(body.description, 'description', 5),
       body.category ? requiredEnum(body.category, 'category', TROUBLESHOOTING_CATEGORIES) : null,
       body.severity ? requiredEnum(body.severity, 'severity', TROUBLESHOOTING_SEVERITIES) : null,
-      body.imageUrl && !String(body.imageUrl).startsWith('data:image/') && !/^https?:\/\//.test(String(body.imageUrl)) ? 'imageUrl musí být data URI obrázku nebo http(s) URL' : null
+      body.imageUrl && !String(body.imageUrl).startsWith('data:image/') && !/^https?:\/\//.test(String(body.imageUrl)) ? 'imageUrl musí být data URI obrázku nebo http(s) URL' : null,
+      body.signatureDataUrl !== undefined && body.signatureDataUrl !== null && typeof body.signatureDataUrl !== 'string' ? 'signatureDataUrl musí být text' : null,
+      typeof body.signatureDataUrl === 'string' && body.signatureDataUrl.length > 700000 ? 'Podpisový obrázek je příliš velký' : null,
+      body.signerName !== undefined && typeof body.signerName !== 'string' ? 'signerName musí být text' : null
     ]);
   },
   troubleshootingAnalyze(body) {

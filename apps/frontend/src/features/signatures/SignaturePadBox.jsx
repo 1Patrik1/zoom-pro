@@ -6,62 +6,71 @@ export function SignaturePadBox({ onChange, label = 'Vlastnoruční podpis (myš
   const [hasContent, setHasContent] = useState(false);
 
   useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = c.clientWidth || 340;
-    const h = 150;
-    c.width = w * dpr;
-    c.height = h * dpr;
-    const ctx = c.getContext('2d');
-    ctx.scale(dpr, dpr);
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = canvas.clientWidth || 340;
+    const height = 150;
+    canvas.width = Math.min(Math.round(width * ratio), 1600);
+    canvas.height = Math.min(Math.round(height * ratio), 600);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, width, height);
     ctx.strokeStyle = '#0f172a';
+    ctx.fillStyle = '#0f172a';
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    return undefined;
   }, []);
 
-  const pos = (e) => {
+  const pos = (event) => {
     const rect = canvasRef.current.getBoundingClientRect();
-    const p = e.touches ? e.touches[0] : e;
-    return { x: p.clientX - rect.left, y: p.clientY - rect.top };
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
 
-  const start = (e) => {
-    e.preventDefault();
+  const start = (event) => {
+    event.preventDefault();
+    const canvas = canvasRef.current;
+    if (!canvas) return;
     drawing.current = true;
-    const ctx = canvasRef.current.getContext('2d');
-    const { x, y } = pos(e);
+    canvas.setPointerCapture?.(event.pointerId);
+    const ctx = canvas.getContext('2d');
+    const { x, y } = pos(event);
+    ctx.beginPath();
+    ctx.arc(x, y, 1.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.beginPath();
     ctx.moveTo(x, y);
-  };
-
-  const move = (e) => {
-    if (!drawing.current) return;
-    e.preventDefault();
-    const ctx = canvasRef.current.getContext('2d');
-    const { x, y } = pos(e);
-    ctx.lineTo(x, y);
-    ctx.stroke();
     setHasContent(true);
   };
 
-  const end = () => {
+  const move = (event) => {
+    if (!drawing.current || !canvasRef.current) return;
+    event.preventDefault();
+    const ctx = canvasRef.current.getContext('2d');
+    const { x, y } = pos(event);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+
+  const end = (event) => {
     if (!drawing.current) return;
     drawing.current = false;
-    if (onChange && canvasRef.current) {
-      onChange(canvasRef.current.toDataURL('image/png'));
+    if (event?.pointerId !== undefined && canvasRef.current?.hasPointerCapture?.(event.pointerId)) {
+      canvasRef.current.releasePointerCapture(event.pointerId);
     }
+    if (onChange && canvasRef.current) onChange(canvasRef.current.toDataURL('image/png'));
   };
 
   const clear = () => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const ctx = c.getContext('2d');
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const rect = canvas.getBoundingClientRect();
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillRect(0, 0, rect.width, rect.height);
     setHasContent(false);
     if (onChange) onChange('');
   };
@@ -74,18 +83,15 @@ export function SignaturePadBox({ onChange, label = 'Vlastnoruční podpis (myš
       </div>
       <canvas
         ref={canvasRef}
-        onMouseDown={start}
-        onMouseMove={move}
-        onMouseUp={end}
-        onMouseLeave={end}
-        onTouchStart={start}
-        onTouchMove={move}
-        onTouchEnd={end}
+        onPointerDown={start}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={end}
         style={{ touchAction: 'none' }}
         className="h-[150px] w-full cursor-crosshair rounded-xl border border-slate-700 bg-white"
       />
       <p className="text-[11px] text-slate-500">
-        {hasContent ? '✓ Podpis je připraven k uložení s časovým razítkem a SHA-256 otiskem.' : 'Podepište se tažením v bílém poli výše.'}
+        {hasContent ? '✓ Podpis je připraven k uložení.' : 'Podepište se tažením v bílém poli výše prstem nebo myší.'}
       </p>
     </div>
   );
