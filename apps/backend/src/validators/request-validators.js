@@ -34,6 +34,21 @@ function requiredEnum(value, field, allowed) {
   return null;
 }
 
+function optionalCoord(value, field, min, max) {
+  if (value === undefined || value === null || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min || num > max) return `${field} musí být číslo v rozsahu ${min} až ${max}`;
+  return null;
+}
+
+function optionalLatitude(value, field = 'lat') {
+  return optionalCoord(value, field, -90, 90);
+}
+
+function optionalLongitude(value, field = 'lng') {
+  return optionalCoord(value, field, -180, 180);
+}
+
 function optionalNumber(value, field) {
   if (value === undefined || value === null || value === '') return null;
   if (Number.isNaN(Number(value))) return `${field} musí být číslo`;
@@ -106,15 +121,15 @@ export const validators = {
       requiredEnum(body.type, 'type', ATTENDANCE_TYPES),
       requiredEnum(body.status || 'PRACE', 'status', ATTENDANCE_STATUSES),
       body.projectId ? requiredUuidish(body.projectId, 'projectId') : null,
-      optionalNumber(body.lat, 'lat'),
-      optionalNumber(body.lng, 'lng')
+      optionalLatitude(body.lat, 'lat'),
+      optionalLongitude(body.lng, 'lng')
     ]);
   },
   projectCreate(body) {
     return collect([
       requiredString(body.name, 'name', 2),
-      optionalNumber(body.lat, 'lat'),
-      optionalNumber(body.lng, 'lng'),
+      optionalLatitude(body.lat, 'lat'),
+      optionalLongitude(body.lng, 'lng'),
       body.radius !== undefined && parseProjectRadius(body.radius) === null ? PROJECT_RADIUS_ERROR : null,
       optionalNumber(body.budget, 'budget'),
       ...['shiftStart', 'shiftEnd'].map((field) => body[field] !== undefined && (typeof body[field] !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body[field])) ? `${field} musí být čas ve formátu HH:MM` : null),
