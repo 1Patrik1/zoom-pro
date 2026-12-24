@@ -55,3 +55,6 @@ keystore.properties
 apps/mobile/android/keystore.properties
 *.bak
 *.signing.bak
+
+# Local agent tooling
+skill-creator/
