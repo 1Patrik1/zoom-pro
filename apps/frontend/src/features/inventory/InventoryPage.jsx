@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import MaterialSearchAutocomplete from '../../components/MaterialSearchAutocomplete.jsx';
 import { AlertTriangle, Camera, CheckCircle2, PackagePlus, QrCode, ScanSearch, Truck } from 'lucide-react';
 
 const DEFAULT_ITEM_FORM = {
@@ -32,7 +33,7 @@ function money(value) {
   return new Intl.NumberFormat('cs-CZ', { style: 'currency', currency: 'CZK', maximumFractionDigits: 0 }).format(n(value));
 }
 
-export function InventoryPage({ db, onCreateItem, onCreateMovement }) {
+export function InventoryPage({ db, token, onCreateItem, onCreateMovement }) {
   const items = db.inventoryItems || [];
   const movements = db.inventoryMovements || [];
   const projects = db.projects || [];
@@ -358,6 +359,22 @@ export function InventoryPage({ db, onCreateItem, onCreateMovement }) {
           <form onSubmit={submitItem} className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
             <p className="text-xs font-black uppercase tracking-[0.3em] text-blue-400">Nový materiál</p>
             <h2 className="mt-2 text-2xl font-black text-white">Založení skladové položky</h2>
+            <div className="mt-4">
+              <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">Předvyplnit z katalogu materiálů</p>
+              <MaterialSearchAutocomplete
+                token={token}
+                onSelect={(mat) =>
+                  setItemForm((prev) => ({
+                    ...prev,
+                    name: mat.name || prev.name,
+                    code: mat.code || prev.code,
+                    unit: mat.unit || prev.unit,
+                    category: mat.category || prev.category,
+                    purchasePrice: mat.price != null ? String(mat.price) : prev.purchasePrice
+                  }))
+                }
+              />
+            </div>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               <Field label="Název">
                 <input required value={itemForm.name} onChange={(e) => setItemForm((prev) => ({ ...prev, name: e.target.value }))} className="field" placeholder="např. Koleno 200/45" />

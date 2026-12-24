@@ -127,7 +127,7 @@ export default function App() {
       case 'faktury':
         return <InvoicesPage user={auth.user} db={db} token={auth.token} onCreate={actions.invoiceCreate} onAutoCreate={actions.invoiceAutoCreate} onPay={actions.invoicePay} />;
       case 'sklad':
-        return <InventoryPage db={db} onCreateItem={actions.inventoryItemCreate} onCreateMovement={actions.inventoryMovementCreate} />;
+        return <InventoryPage db={db} token={auth.token} onCreateItem={actions.inventoryItemCreate} onCreateMovement={actions.inventoryMovementCreate} />;
       case 'asistent':
         return <AssistantPage db={db} token={auth.token} />;
       case 'kolize':
