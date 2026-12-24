@@ -160,7 +160,6 @@ export function PlatformAdminPage({ token, user }) {
                   <button type="button" onClick={async () => {
                     if (confirm(`Opravdu nenávratně smazat firmu "${c.name}" a veškerá její data (projekty, uživatele, deníky)? Tato akce je NEVRATNÁ!`)) {
                       try {
-                        const { api } = await import('../../api/client.js');
                         // Zavoláme smazání přes API (fallback pro obě používané routy backendu)
                         await api.delete('/saas/tenants/' + c.id).catch(() => api.delete('/saas/companies/' + c.id));
                         // Odstraníme firmu z tabulky

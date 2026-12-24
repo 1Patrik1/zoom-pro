@@ -209,7 +209,6 @@ function SuperAdminPlanEditor({ token, plans, onReload }) {
                 <button type="button" onClick={async () => {
                   if (confirm(`Opravdu smazat balíček ${p.name}?`)) {
                     try {
-                      const { api } = await import('../../api/client.js');
                       await api.delete('/saas/plans/' + p.code);
                       setPlans(prev => prev.filter(x => x.code !== p.code));
                     } catch(e) {

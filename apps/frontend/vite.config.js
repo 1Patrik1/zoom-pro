@@ -60,6 +60,9 @@ export default defineConfig({
         manualChunks(id) {
           if (/[\\/]node_modules[\\/]react(?:-dom)?(?:[\\/]|$)/.test(id)) return 'react';
           if (/[\\/]node_modules[\\/]lucide-react(?:[\\/]|$)/.test(id)) return 'lucide';
+          if (/[\\/]node_modules[\\/](?:three|@react-three)(?:[\\/]|$)/.test(id)) return 'three';
+          if (/[\\/]node_modules[\\/]pdfjs-dist(?:[\\/]|$)/.test(id)) return 'pdf';
+          if (/[\\/]node_modules[\\/]dxf-parser(?:[\\/]|$)/.test(id)) return 'dxf';
           return undefined;
         }
       }

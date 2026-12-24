@@ -1,3 +1,4 @@
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { fileUrlToText, fileUrlToUint8Array } from '../plans/planDataUrl.js';
 
 const DISCIPLINE_DEFAULTS = {
@@ -178,7 +179,7 @@ export async function buildPlanUnderlayTexture(plan, { scaleDenom = 100 } = {}) 
   if (plan.format === 'PDF') {
     const [pdfjs, workerMod, bytes] = await Promise.all([
       import('pdfjs-dist'),
-      import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+      Promise.resolve({ default: pdfWorkerUrl }),
       fileUrlToUint8Array(plan.fileUrl)
     ]);
     pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
