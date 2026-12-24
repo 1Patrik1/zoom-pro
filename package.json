@@ -48,5 +48,8 @@
     "dotenv": "^18.0.10",
     "pg": "^8.23.1"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "minimatch": ">=11.0.8"
+  }
 }

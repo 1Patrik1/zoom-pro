@@ -53,6 +53,8 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "overrides": {
-    "tar": "^7.5.22"
+    "tar": ">=8.0.2",
+    "minimatch": ">=11.0.8",
+    "glob": ">=13.0.8"
   }
 }
