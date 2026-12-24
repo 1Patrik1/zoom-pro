@@ -62,17 +62,13 @@ export async function checkGeminiHealth(force = false) {
   const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
   const t0 = Date.now();
   try {
-    const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`;
     const response = await fetch(upstreamUrl, {
-      method: "POST",
+      method: "GET",
       headers: {
-        "Content-Type": "application/json",
         "X-goog-api-key": apiKey
       },
-      signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: "Odpověz jedním slovem: OK" }] }]
-      })
+      signal: AbortSignal.timeout(3_500)
     });
 
     const ms = Date.now() - t0;
