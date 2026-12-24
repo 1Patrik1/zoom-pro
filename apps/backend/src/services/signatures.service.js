@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { signaturesRepo } from '../repositories/signatures.repo.js';
 import { HttpError } from '../utils/http-error.js';
+import { notificationsService } from './notifications.service.js';
 
 export const signaturesService = {
   async listProviders(companyId) {
@@ -27,7 +28,20 @@ export const signaturesService = {
       companyId,
       signerId
     });
-    return result.rows[0];
+    const created = result.rows[0];
+    if (created && signerId) {
+      try {
+        await notificationsService.createForUsers([signerId], {
+          title: 'Nová žádost o podpis',
+          body: `Byl vám přiřazen dokument k podpisu (${created.id}).`,
+          type: 'SIGNATURE_REQUEST',
+          data: { requestId: created.id, documentId: payload.documentId || null }
+        });
+      } catch {
+        // Notifikace nesmí blokovat vytvoření podpisové žádosti
+      }
+    }
+    return created;
   },
   async signRequest(companyId, requestId, actorUserId, payload = {}) {
     const signatureDataUrl = typeof payload.signatureDataUrl === 'string' ? payload.signatureDataUrl.trim() : '';
@@ -52,6 +66,19 @@ export const signaturesService = {
     const updated = result.rows[0];
     if (!updated) {
       throw new HttpError(404, 'Podpisová žádost nebyla nalezena.');
+    }
+    const notifyIds = [updated.signerId, actorUserId].filter(Boolean);
+    if (notifyIds.length) {
+      try {
+        await notificationsService.createForUsers(notifyIds, {
+          title: 'Dokument podepsán',
+          body: `Podpisová žádost ${requestId} byla podepsána (${signerName || 'uživatel'}).`,
+          type: 'SIGNATURE_COMPLETED',
+          data: { requestId, signatureHash }
+        });
+      } catch {
+        // Notifikace nesmí blokovat dokončení podpisu
+      }
     }
     return updated;
   }

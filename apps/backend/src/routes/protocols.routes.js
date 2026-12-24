@@ -3,6 +3,7 @@ import { auth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/require-role.js';
 import { asyncHandler } from '../middleware/async-handler.js';
 import { query } from '../config/db.js';
+import { notificationsService } from '../services/notifications.service.js';
 import { evaluateEn12237LeakTest, computeProtocolHash, renderProtocolHtml } from '../utils/protocol-builder.js';
 import { normalizeSignature } from '../utils/signature.js';
 
@@ -123,7 +124,20 @@ router.post(
       ]
     );
 
-    return res.status(201).json({ ok: true, protocol: (ins.rows || ins)[0] });
+        const createdProtocol = (ins.rows || ins)[0];
+    if (req.user?.id && createdProtocol) {
+      try {
+        await notificationsService.createForUsers([req.user.id], {
+          title: `Digitální protokol ${protocolNumber}`,
+          body: `${title} — výsledek: ${result}.`,
+          type: 'PROTOCOL_CREATED',
+          data: { protocolId: createdProtocol.id, protocolNumber, projectId, result }
+        });
+      } catch {
+        // Notifikace nesmí blokovat uložení protokolu
+      }
+    }
+    return res.status(201).json({ ok: true, protocol: createdProtocol });
   })
 );
 
