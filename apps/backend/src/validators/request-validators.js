@@ -348,6 +348,48 @@ export const validators = {
       Array.isArray(body.codes) && body.codes.some((code) => typeof code !== 'string' || !code.trim()) ? 'codes musí být pole textových kódů' : null
     ]);
   },
+  licensingPlanSave(body) {
+    return collect([
+      requiredString(body.code, 'code'),
+      requiredString(body.name, 'name'),
+      optionalNumber(body.basePricePerUserMonth, 'basePricePerUserMonth'),
+      optionalNumber(body.flatPricePerMonth, 'flatPricePerMonth'),
+      optionalNumber(body.maxUsers, 'maxUsers'),
+      optionalNumber(body.sortOrder, 'sortOrder')
+    ]);
+  },
+  licensingPlanCodeParam(params) {
+    return collect([requiredString(params.code, 'code')]);
+  },
+  licensingQuote(body) {
+    const errors = [
+      requiredString(body.planCode, 'planCode'),
+      requiredNumber(body.users, 'users'),
+      requiredNumber(body.period, 'period')
+    ];
+    if (body.modules !== undefined && !Array.isArray(body.modules)) {
+      errors.push('modules musí být pole');
+    }
+    return collect(errors);
+  },
+  licensingAssign(body) {
+    const errors = [
+      requiredUuidish(body.companyId, 'companyId'),
+      requiredString(body.planCode, 'planCode'),
+      requiredNumber(body.users, 'users'),
+      requiredNumber(body.period, 'period')
+    ];
+    if (body.modules !== undefined && !Array.isArray(body.modules)) {
+      errors.push('modules musí být pole');
+    }
+    return collect(errors);
+  },
+  platformSettingSave(body) {
+    return collect([requiredString(body.key, 'key')]);
+  },
+  saasCompanyApprove(body) {
+    return collect([requiredUuidish(body.companyId, 'companyId')]);
+  },
   companyIdBody(body) {
     return collect([requiredUuidish(body.companyId, 'companyId')]);
   },
