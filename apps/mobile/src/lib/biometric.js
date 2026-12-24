@@ -1,40 +1,36 @@
-// Biometrické přihlášení — Face ID / Fingerprint (nikdy nepřepisuje user objekt!)
+// Biometrické přihlášení — Face ID / Fingerprint
+// Bezpečnostní pravidlo (P0): nikdy nepřepisuje user objekt v Preferences a nikdy neukládá heslo do localStorage!
 import { store } from './storage.js';
 
-function encodeSecret(str) {
+function purgeLegacyLocalSecrets() {
   try {
-    return btoa(unescape(encodeURIComponent(String(str || ''))));
-  } catch {
-    return '';
-  }
-}
-
-function decodeSecret(raw) {
-  try {
-    return raw ? decodeURIComponent(escape(atob(raw))) : null;
-  } catch {
-    try { return raw ? atob(raw) : null; } catch { return null; }
-  }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem('bio:pwd');
+    }
+  } catch {}
 }
 
 export const bio = {
+  purgeLegacyLocalSecrets,
   async isAvailable() {
+    purgeLegacyLocalSecrets();
     try {
       const mod = await import('@aparajita/capacitor-biometric-auth');
       const { BiometricAuth } = mod;
       const info = await BiometricAuth.checkBiometry();
       return Boolean(info?.isAvailable);
-    } catch { return false; }
+    } catch {
+      return false;
+    }
   },
-  async saveCredentials(email, password) {
+  async saveCredentials(email) {
+    purgeLegacyLocalSecrets();
     try {
-      await store.setBioEmail(email);
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem('bio:pwd', encodeSecret(password));
-      }
+      if (email) await store.setBioEmail(email);
     } catch {}
   },
   async authenticate() {
+    purgeLegacyLocalSecrets();
     const mod = await import('@aparajita/capacitor-biometric-auth');
     const { BiometricAuth } = mod;
     await BiometricAuth.authenticate({
@@ -45,8 +41,11 @@ export const bio = {
       androidTitle: 'Přihlaste se',
       androidSubtitle: 'Použijte otisk prstu / Face ID'
     });
-    const email = await store.getBioEmail();
-    const pwd = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('bio:pwd') : null;
-    return { email, password: decodeSecret(pwd) };
+    const [email, token, user] = await Promise.all([
+      store.getBioEmail(),
+      store.getToken(),
+      store.getUser()
+    ]);
+    return { email, token, user };
   }
 };

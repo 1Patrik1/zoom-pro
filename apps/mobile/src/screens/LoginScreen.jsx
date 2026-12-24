@@ -54,7 +54,7 @@ export function LoginScreen({ onLogin }) {
       if (!r.token) throw new Error(r.error || 'Chybný login');
       await store.setToken(r.token);
       await store.setUser(r.user);
-      if (!creds) await bio.saveCredentials(email.trim(), password).catch(() => {});
+      if (!creds) await bio.saveCredentials(email.trim()).catch(() => {});
       onLogin(r.token, r.user);
     } catch (e) {
       setError(e?.message || 'Přihlášení se nezdařilo.');
