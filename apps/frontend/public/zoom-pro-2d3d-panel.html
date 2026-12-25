@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZOOM PRO — 2D→3D profesní panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@4.1.4/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.min.js"></script>
+<style>
+:root{
+  --bg:#10151c; --surface:#1a222c; --surface2:#212c39; --line:#2d3a4a;
+  --ink:#e8edf4; --ink-dim:#8fa1b5; --blue:#4f83ff; --blue-dim:#2a4a8f;
+  --amber:#ffb454; --mint:#39c6a5; --rose:#ff6b7a;
+  --mono:'JetBrains Mono',monospace; --disp:'Space Grotesk',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 'Inter',sans-serif;
+  background-image:radial-gradient(rgba(79,131,255,.06) 1px,transparent 1px);
+  background-size:28px 28px}
+header{display:flex;align-items:baseline;gap:14px;padding:18px 26px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font:700 20px/1 var(--disp);letter-spacing:.02em}
+header h1 em{font-style:normal;color:var(--blue)}
+header .sub{color:var(--ink-dim);font-size:12.5px}
+header .status{margin-left:auto;font:600 11px var(--mono);color:var(--mint);border:1px solid var(--line);
+  border-radius:999px;padding:5px 12px;background:var(--surface)}
+header .status.err{color:var(--rose)}
+.layout{display:grid;grid-template-columns:250px 1fr 380px;gap:0;min-height:calc(100vh - 58px)}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}}
+/* ── levá lišta: linka procesu ── */
+.rail{border-right:1px solid var(--line);padding:20px 18px;display:flex;flex-direction:column;gap:0;min-width:250px}
+@media(max-width:1100px){.rail{border-right:none;border-bottom:1px solid var(--line);flex-direction:row;flex-wrap:wrap;gap:8px;min-width:0}}
+.step{display:flex;gap:12px;position:relative;padding-bottom:26px}
+.step:last-child{padding-bottom:0}
+.step::before{content:'';position:absolute;left:15px;top:34px;bottom:0;width:2px;background:var(--line)}
+.step:last-child::before{display:none}
+.step .dot{width:32px;height:32px;border-radius:50%;border:2px solid var(--line);background:var(--surface);
+  display:flex;align-items:center;justify-content:center;font:600 12px var(--mono);color:var(--ink-dim);flex:none;z-index:1}
+.step.run .dot{border-color:var(--amber);color:var(--amber);animation:pulse 1.2s infinite}
+.step.done .dot{border-color:var(--mint);color:var(--mint);background:rgba(57,198,165,.08)}
+.step.err .dot{border-color:var(--rose);color:var(--rose)}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,180,84,.12)}}
+.step h3{font:600 13.5px 'Inter';margin:5px 0 2px}
+.step p{font-size:11.5px;color:var(--ink-dim)}
+.step .hint{font:11px var(--mono);color:var(--amber);margin-top:4px;white-space:pre-line}
+.btn{font:600 12.5px 'Inter';color:var(--ink);background:var(--surface2);border:1px solid var(--line);
+  border-radius:8px;padding:8px 14px;cursor:pointer;margin-top:8px;width:100%;text-align:left}
+.btn:hover{border-color:var(--blue);color:#fff}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff;text-align:center}
+.btn.primary:hover{background:#6394ff}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+input[type=number],input[type=text]{font:12px var(--mono);background:var(--bg);color:var(--ink);
+  border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+label.f{display:block;font:11px var(--mono);color:var(--ink-dim);margin:8px 0 3px;text-transform:uppercase;letter-spacing:.06em}
+/* ── střed: plán ── */
+.center{display:flex;flex-direction:column;padding:18px;gap:12px;min-width:0}
+.planwrap{position:relative;border:1px dashed var(--line);border-radius:14px;background:rgba(26,34,44,.6);
+  flex:1;display:flex;align-items:center;justify-content:center;min-height:340px;overflow:auto}
+.planwrap.has{border-style:solid;border-color:var(--blue-dim)}
+.canvas-stage{position:relative;display:none;line-height:0;max-width:100%}
+#planCanvas{max-width:100%;display:block;cursor:crosshair}
+#overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.drop{color:var(--ink-dim);text-align:center;font-size:13px;padding:30px}
+.drop b{display:block;font:700 17px var(--disp);color:var(--ink);margin-bottom:6px}
+.drop .fmt{font:11px var(--mono);color:var(--blue);margin-top:10px;letter-spacing:.08em}
+.centerbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.centerbar .chip{font:11px var(--mono);color:var(--ink-dim);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.centerbar .chip b{color:var(--amber);font-weight:600}
+/* ── pravý panel: data + 3D ── */
+.side{border-left:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+@media(max-width:1100px){.side{border-left:none;border-top:1px solid var(--line)}}
+.side h2{font:700 12px var(--disp);letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim)}
+table{width:100%;border-collapse:collapse;font:11px var(--mono)}
+th{color:var(--ink-dim);text-align:left;font-weight:400;padding:4px 6px;border-bottom:1px solid var(--line);font-size:10px;text-transform:uppercase;letter-spacing:.06em}
+td{padding:4px 6px;border-bottom:1px solid rgba(45,58,74,.5);color:var(--ink)}
+tr:hover td{background:rgba(79,131,255,.07)}
+td.v{color:var(--amber)} td.ok{color:var(--mint)} td.tag{color:var(--blue)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font:12px var(--mono)}
+.kv .k{color:var(--ink-dim)} .kv .val{color:var(--ink);text-align:right}
+.kv .val.hit{color:var(--mint)}
+#log{font:10.5px var(--mono);color:var(--ink-dim);background:var(--bg);border:1px solid var(--line);
+  border-radius:8px;padding:10px;height:120px;overflow-y:auto;white-space:pre-wrap}
+#log .t{color:var(--mint)} #log .w{color:var(--amber)} #log .e{color:var(--rose)}
+#viewport3d{width:100%;height:300px;border:1px solid var(--line);border-radius:12px;background:#0b0f16;display:block}
+.pill{display:inline-block;font:600 10px var(--mono);border-radius:999px;padding:2px 8px;margin-left:6px}
+.pill.ocr{background:rgba(255,180,84,.15);color:var(--amber)}
+.pill.vec{background:rgba(79,131,255,.15);color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ZOOM <em>PRO</em></h1>
+  <span class="sub">2D→3D profesní panel · čtení výkresů OCR + vektor · mimo běžící aplikaci</span>
+  <span class="status" id="hdrStatus">PŘIPRAVEN</span>
+</header>
+
+<div class="layout">
+  <!-- ═══ LINKA PROCESU ═══ -->
+  <nav class="rail" aria-label="Postup zpracování">
+    <div class="step" id="st1">
+      <div class="dot">1</div>
+      <div style="flex:1">
+        <h3>Vložit výkres</h3>
+        <p>PDF, obrázek (JPG/PNG) nebo vektorový DXF</p>
+        <button class="btn primary" id="btnUpload">Nahrát výkres…</button>
+        <input type="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg,.webp,.dxf" hidden>
+        <button class="btn" id="btnDemo">Spustit demo výkres</button>
+      </div>
+    </div>
+    <div class="step" id="st2">
+      <div class="dot">2</div>
+      <div style="flex:1">
+        <h3>Načíst anotace</h3>
+        <p id="st2desc">OCR textů + pozic z naskenovaného výkresu</p>
+        <button class="btn" id="btnOcr" disabled>Číst výkres (OCR / vektor)</button>
+      </div>
+    </div>
+    <div class="step" id="st3">
+      <div class="dot">3</div>
+      <div style="flex:1">
+        <h3>Kalibrovat měřítko</h3>
+        <p>Klikněte dva body na výkresu a zadejte jejich reálnou vzdálenost</p>
+        <label class="f" for="inScale">Měřítko 1 : X</label>
+        <input type="number" id="inScale" value="100" min="1" step="1">
+        <label class="f" for="inKnown">Změřená vzdálenost A–B (m)</label>
+        <input type="number" id="inKnown" value="6" min="0.1" step="0.1" placeholder="např. 6">
+        <button class="btn" id="btnCalib" disabled>Potvrdit měřítko</button>
+        <div class="hint" id="calibInfo">vyberte dva body kliknutím do plánu</div>
+      </div>
+    </div>
+    <div class="step" id="st4">
+      <div class="dot">4</div>
+      <div style="flex:1">
+        <h3>Sestavit 3D trasu</h3>
+        <p>Spojí rozměry potrubí, výšky montáže, strop a sloupy</p>
+        <label class="f" for="inElev">Výchozí výška montáže (m)</label>
+        <input type="number" id="inElev" value="2.8" min="0.5" step="0.1">
+        <button class="btn" id="btnBuild" disabled>Vygenerovat 3D</button>
+      </div>
+    </div>
+    <div class="step" id="st5">
+      <div class="dot">5</div>
+      <div style="flex:1">
+        <h3>Export</h3>
+        <p>JSON pro import do modulu IFC/BIM</p>
+        <button class="btn" id="btnExport" disabled>Stáhnout JSON</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ═══ 2D PLÁN ═══ -->
+  <section class="center">
+    <div class="centerbar">
+      <span class="chip">Zdroj: <b id="chipSource">—</b></span>
+      <span class="chip">Anotace: <b id="chipAnno">0</b></span>
+      <span class="chip">Měřítko: <b id="chipScale">nekalibrováno</b></span>
+      <span class="chip">Mód: <b id="chipMode">—</b></span>
+    </div>
+    <div class="planwrap" id="planWrap">
+      <div class="drop" id="dropZone">
+        <b>Přetáhněte výkres sem</b>
+        nebo klikněte na „Nahrát výkres…“ vlevo
+        <div class="fmt">PDF · PNG · JPG · WEBP · DXF</div>
+      </div>
+      <div class="canvas-stage" id="canvasStage">
+        <canvas id="planCanvas"></canvas>
+        <canvas id="overlay"></canvas>
+      </div>
+    </div>
+    <div id="log" aria-live="polite"></div>
+  </section>
+
+  <!-- ═══ DATA + 3D ═══ -->
+  <aside class="side">
+    <div>
+      <h2>Shrnutí výkresu</h2>
+      <div class="kv" style="margin-top:10px" id="summary">
+        <span class="k">Rozměry potrubí</span><span class="val">—</span>
+        <span class="k">Výšky montáže</span><span class="val">—</span>
+        <span class="k">Výška stropu</span><span class="val">—</span>
+        <span class="k">Podlaží</span><span class="val">—</span>
+        <span class="k">Sloupy</span><span class="val">—</span>
+      </div>
+    </div>
+    <div>
+      <h2>Detekované anotace <span class="pill ocr" id="pillMode" style="display:none">OCR</span><span class="pill vec" id="pillVec" style="display:none">VEKTOR</span></h2>
+      <table style="margin-top:8px">
+        <thead><tr><th>Text</th><th>Typ</th><th>Hodnota</th></tr></thead>
+        <tbody id="annoRows"><tr><td colspan="3" style="color:var(--ink-dim)">zatím žádné</td></tr></tbody>
+      </table>
+    </div>
+    <div>
+      <h2>3D náhled</h2>
+      <canvas id="viewport3d"></canvas>
+    </div>
+  </aside>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ══════════════ STAV ══════════════ */
+const S = {
+  mode: null,          // 'ocr' | 'vector'
+  planCanvas: null,    // vykreslený 2D podklad
+  dxfEntities: null,   // entity DXF (vektorový režim)
+  rawLines: [],        // řádky anotací {text,x,y,px,py}
+  hits: [],            // klasifikované anotace
+  pxPerM: null,        // kalibrace
+  ptA: null, ptB: null,
+  route: [], structure: [], planInfo: null,
+};
+const $ = (id) => document.getElementById(id);
+const log = (msg, cls='t') => {
+  const el = $('log');
+  el.innerHTML += `<span class="${cls}">▸</span> ${msg}\n`;
+  el.scrollTop = el.scrollHeight;
+};
+const setStatus = (txt, err=false) => { const el=$('hdrStatus'); el.textContent=txt; el.classList.toggle('err',err); };
+const stepState = (n, st) => { const el=$('st'+n); el.classList.remove('run','done','err'); if(st) el.classList.add(st); };
+
+const pdfjsLib = window.pdfjsLib;
+if (pdfjsLib?.GlobalWorkerOptions) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+}
+
+function disposeGroup(g) {
+  if (!g) return;
+  while (g.children.length) {
+    const o = g.children[0];
+    o.geometry?.dispose?.();
+    if (o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        m?.map?.dispose?.();
+        m?.dispose?.();
+      }
+    }
+    g.remove(o);
+  }
+}
+
+/* ══════════════ 1 · VLOŽENÍ VÝKRESU ══════════════ */
+$('btnUpload').onclick = () => $('fileInput').click();
+$('fileInput').onchange = (e) => e.target.files[0] && loadFile(e.target.files[0]);
+$('planWrap').addEventListener('dragover', (e) => { e.preventDefault(); });
+$('planWrap').addEventListener('drop', (e) => {
+  e.preventDefault();
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+
+async function loadFile(file) {
+  try {
+    stepState(1,'run'); setStatus('NAČÍTÁM…');
+    resetData();
+    const ext = file.name.split('.').pop().toLowerCase();
+    $('dropZone').style.display = 'none';
+    $('canvasStage').style.display = 'inline-block';
+    $('planWrap').classList.add('has');
+    $('chipSource').textContent = file.name;
+
+    if (ext === 'pdf') {
+      if (!pdfjsLib) throw new Error('PDF.js knihovna není načtena.');
+      S.mode = 'ocr';
+      const buf = await file.arrayBuffer();
+      const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+      const page = await doc.getPage(1);
+      const vp = page.getViewport({ scale: 2 });
+      const c = $('planCanvas');
+      c.width = vp.width; c.height = vp.height;
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      S.planCanvas = c;
+      log(`PDF: ${doc.numPages} str. · vykreslena strana 1 (${Math.round(vp.width)}×${Math.round(vp.height)} px, 2× měřítko vykreslení)`);
+    } else if (ext === 'dxf') {
+      S.mode = 'vector';
+      const text = await file.text();
+      const parsed = new window.DxfParser().parseSync(text);
+      S.dxfEntities = parsed.entities || [];
+      drawDxf(S.dxfEntities);
+      log(`DXF: ${S.dxfEntities.length} entit · vektorový režim (přesné souřadnice, bez OCR)`);
+    } else {
+      S.mode = 'ocr';
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((res, rej) => {
+          const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
+        });
+        const c = $('planCanvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext('2d').drawImage(img, 0, 0);
+        S.planCanvas = c;
+        log(`Obrázek: ${img.naturalWidth}×${img.naturalHeight} px`);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    $('chipMode').textContent = S.mode === 'ocr' ? 'OCR (raster)' : 'VEKTOR (DXF)';
+    sizeOverlay();
+    stepState(1,'done'); stepState(2,'');
+    $('btnOcr').disabled = false;
+    $('st2desc').textContent = S.mode === 'ocr' ? 'OCR textů + pozic z naskenovaného výkresu' : 'Vektorová čtečka TEXT/MTEXT entit DXF';
+    $('btnOcr').textContent = S.mode === 'ocr' ? 'Číst výkres (OCR)' : 'Číst výkres (vektor)';
+    setStatus('VÝKRES NAČTEN');
+  } catch (err) {
+    stepState(1,'err'); setStatus('CHYBA NAČTENÍ', true);
+    log('Načtení selhalo: ' + err.message, 'e');
+  }
+}
+
+function drawDxf(entities) {
+  const c = $('planCanvas');
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  const visit = (p) => { if (!p) return;
+    minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x); minY=Math.min(minY,p.y); maxY=Math.max(maxY,p.y); };
+  for (const e of entities) {
+    (e.vertices||[]).forEach(visit);
+    if (e.start) visit(e.start); if (e.end) visit(e.end);
+    if (e.startPoint) visit(e.startPoint);
+    if (e.center) { const r=e.radius||0; visit({x:e.center.x-r,y:e.center.y-r}); visit({x:e.center.x+r,y:e.center.y+r}); }
+    if (e.position) visit(e.position);
+  }
+  if (!Number.isFinite(minX)) { minX=0;minY=0;maxX=100;maxY=100; }
+  const W = 1400, pad = 24;
+  const sc = (W - pad*2) / Math.max(1, maxX-minX);
+  c.width = W; c.height = Math.max(300, (maxY-minY)*sc + pad*2);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,c.width,c.height);
+  ctx.strokeStyle = '#1e293b'; ctx.fillStyle = '#1e293b'; ctx.lineWidth = 1.2;
+  const toC = (x,y) => [pad + (x-minX)*sc, c.height - (pad + (y-minY)*sc)];
+  for (const e of entities) {
+    ctx.beginPath();
+    if (e.type==='LINE' && e.start && e.end) {
+      const [a,b] = toC(e.start.x,e.start.y), [d,f] = toC(e.end.x,e.end.y);
+      ctx.moveTo(a,b); ctx.lineTo(d,f); ctx.stroke();
+    } else if ((e.type==='LWPOLYLINE'||e.type==='POLYLINE') && e.vertices?.length) {
+      e.vertices.forEach((v,i) => { const [x,y]=toC(v.x,v.y); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+      if (e.shape) ctx.closePath();
+      ctx.stroke();
+    } else if (e.type==='CIRCLE' && e.center) {
+      const [x,y] = toC(e.center.x,e.center.y);
+      ctx.arc(x, y, Math.max(1, e.radius*sc), 0, Math.PI*2); ctx.stroke();
+    } else if (e.type==='ARC' && e.center) {
+      const [x,y] = toC(e.center.x,e.center.y);
+      ctx.arc(x, y, Math.max(1, e.radius*sc), -(e.endAngle||0)*Math.PI/180, -(e.startAngle||0)*Math.PI/180); ctx.stroke();
+    } else if ((e.type==='TEXT'||e.type==='MTEXT') && e.startPoint) {
+      const [x,y] = toC(e.startPoint.x, e.startPoint.y);
+      ctx.font = `${Math.max(9,(e.textHeight||2.5)*sc)}px sans-serif`;
+      ctx.fillText(e.text||'', x, y);
+    }
+  }
+  S.planCanvas = c;
+  S._dxfScale = sc; S._dxfMin = {x:minX,y:minY};
+}
+
+/* ══════════════ 2 · ČTENÍ ANOTACÍ ══════════════ */
+const OCR_MIN_CONFIDENCE = 40;
+const norm = (t) => String(t??'').replace(/\\P/gi,' ').replace(/%%c/gi,'Ø')
+  .normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+function parseDuctSize(t) {
+  const r = t.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
+  if (r) { const w=+r[1], h=+r[2]; if (w>=50&&w<=3000&&h>=50&&h<=3000) return {type:'duct_rect', w, h}; }
+  const o = t.match(/[ø⌀]\s*(\d{2,4})/);
+  if (o) { const d=+o[1]; if (d>=50&&d<=3000) return {type:'duct_round', d}; }
+  return null;
+}
+function parseElev(t) {
+  const m = t.match(/([+-]?\d{1,2}[.,]\d{1,3})/);
+  if (!m) return null;
+  const v = Number(m[1].replace(',','.'));
+  return (Number.isFinite(v) && v>-5 && v<80) ? v : null;
+}
+function classify(text) {
+  const t = norm(text);
+  const size = parseDuctSize(t), elev = parseElev(t);
+  if (/sloup/.test(t)) {
+    const col = t.match(/[ø⌀]?\s*(\d{2,4})/);
+    return { type:'column', label:'sloup', value: col ? `Ø${col[1]}` : '—', num: col ? +col[1] : null };
+  }
+  if (size) return { ...size, label:'potrubí', value: size.type==='duct_round' ? `Ø${size.d}` : `${size.w}×${size.h}` };
+  if (elev != null && /\b(vlh|osa|mont)\b/.test(t)) return { type:'mounting', label:'výška montáže', value:`${elev} m`, m: elev };
+  if (elev != null && /strop/.test(t)) return { type:'ceiling', label:'výška stropu', value:`${elev} m`, m: elev };
+  const st = t.match(/\b(\d{1,2})\s*\.?\s*(?:np|n\.p\.)\b/) || (/poschod/.test(t) ? t.match(/\b(\d{1,2})\b/) : null);
+  if (st) return { type:'story', label:'podlaží', value:`${st[1]}. NP`, lvl:+st[1] };
+  if (elev != null) return { type:'level', label:'úroveň', value:`${elev} m`, m: elev };
+  return null;
+}
+
+$('btnOcr').onclick = async () => {
+  try {
+    stepState(2,'run'); setStatus(S.mode==='ocr' ? 'OCR BĚŽÍ…' : 'VEKTOROVÁ ANALÝZA…');
+    $('btnOcr').disabled = true;
+    if (S.mode === 'ocr') await runOcr(); else runVector();
+    renderAnnotations();
+    stepState(2, S.hits.length ? 'done' : 'err');
+    stepState(3,'');
+    $('btnCalib').disabled = false;
+    setStatus(S.hits.length ? `NALEZENO ${S.hits.length} ANOTACÍ` : 'ANOTACE NENALEZENY', !S.hits.length);
+  } catch (err) {
+    stepState(2,'err'); setStatus('CHYBA ČTENÍ', true);
+    log('Čtení selhalo: ' + err.message, 'e');
+  } finally { $('btnOcr').disabled = false; }
+};
+
+async function runOcr() {
+  log('OCR: startuji tesseract (eng)…', 'w');
+  const worker = await Tesseract.createWorker('eng', 1, {
+    logger: (m) => { if (m.status === 'recognizing text') setStatus(`OCR ${Math.round(m.progress*100)} %`); }
+  });
+  let data;
+  try {
+    ({ data } = await worker.recognize(S.planCanvas));
+  } finally {
+    await worker.terminate();
+  }
+  const words = (data.words || []).filter((w) => (w.confidence||0) > OCR_MIN_CONFIDENCE && (w.text||'').trim());
+  const lines = [];
+  for (const w of words.sort((a,b) => a.bbox.y0 - b.bbox.y0)) {
+    const centerY = (w.bbox.y0 + w.bbox.y1) / 2;
+    const line = lines.find((l) => Math.abs(l.y - centerY) < Math.max(12, (w.bbox.y1 - w.bbox.y0) * 0.8));
+    if (line) {
+      line.text += ' ' + w.text;
+      line.x0 = Math.min(line.x0, w.bbox.x0);
+      line.x1 = Math.max(line.x1, w.bbox.x1);
+      line.y0 = Math.min(line.y0, w.bbox.y0);
+      line.y1 = Math.max(line.y1, w.bbox.y1);
+      line.y = (line.y0 + line.y1) / 2;
+    } else {
+      lines.push({ text:w.text, x0:w.bbox.x0, x1:w.bbox.x1, y0:w.bbox.y0, y1:w.bbox.y1, y:centerY });
+    }
+  }
+  S.rawLines = lines.map((l) => ({ text: l.text.trim(), px: (l.x0+l.x1)/2, py: (l.y0+l.y1)/2, box: l }));
+  log(`OCR: ${words.length} slov → ${S.rawLines.length} řádků textu`);
+}
+
+function runVector() {
+  const sc = S._dxfScale, mn = S._dxfMin, c = S.planCanvas;
+  const toPx = (x,y) => [24 + (x-mn.x)*sc, c.height - (24 + (y-mn.y)*sc)];
+  const lines = [];
+  for (const e of S.dxfEntities) {
+    const t = String(e.type||'').toUpperCase();
+    if ((t==='TEXT'||t==='MTEXT') && e.text) {
+      const p = e.startPoint || e.insertionPoint || e.position;
+      if (p) { const [px,py] = toPx(p.x,p.y); lines.push({ text:String(e.text).trim(), px, py }); }
+    }
+  }
+  S.rawLines = lines;
+  log(`Vektor: ${lines.length} textových anotací (TEXT/MTEXT)`);
+}
+
+function renderAnnotations() {
+  S.hits = S.rawLines.map((l) => ({ ...l, hit: classify(l.text) })).filter((l) => l.hit);
+  const tb = $('annoRows'); tb.innerHTML = '';
+  if (!S.hits.length) { tb.innerHTML = '<tr><td colspan="3" style="color:var(--ink-dim)">nic detekováno — zkuste kvalitnější sken</td></tr>'; }
+  for (const h of S.hits.slice(0, 60)) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${h.text.slice(0,26)}</td><td class="tag">${h.hit.label}</td><td class="v">${h.hit.value}</td>`;
+    tb.appendChild(tr);
+  }
+  $('chipAnno').textContent = S.hits.length;
+  $('pillMode').style.display = S.mode==='ocr' ? 'inline-block' : 'none';
+  $('pillVec').style.display = S.mode==='vector' ? 'inline-block' : 'none';
+  drawPins();
+  // shrnutí (zapisuje výhradně do .val buněk, nikdy nepřepisuje popisky .k)
+  const by = (t) => S.hits.filter((h) => h.hit.type===t);
+  const ducts = by('duct_round').concat(by('duct_rect'));
+  const mounts = by('mounting');
+  const ceil = by('ceiling')[0], story = [...new Set(by('story').map((h)=>h.hit.lvl))].sort((a,b)=>a-b);
+  const cols = by('column');
+  const vals = $('summary').querySelectorAll('.val');
+  const set = (i, v, hit) => { const el = vals[i]; if (!el) return; el.textContent = v; el.classList.toggle('hit', !!hit); };
+  set(0, ducts.length ? `${ducts.length}× (${[...new Set(ducts.map((d)=>d.hit.value))].slice(0,4).join(', ')})` : '—', ducts.length);
+  set(1, mounts.length ? [...new Set(mounts.map((m)=>m.hit.m))].map((m)=>m.toFixed(2)+' m').join(', ') : '—', mounts.length);
+  set(2, ceil ? ceil.hit.value : '—', !!ceil);
+  set(3, story.length ? story.map((s)=>s+'. NP').join(', ') : '—', story.length>0);
+  set(4, cols.length ? `${cols.length}× ${cols[0].hit.value}` : '—', cols.length);
+}
+
+/* ══════════════ 3 · KALIBRACE ══════════════ */
+$('planCanvas').onclick = (e) => {
+  if ($('btnCalib').disabled) return;
+  const r = $('planCanvas').getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const sx = $('planCanvas').width / r.width;
+  const sy = $('planCanvas').height / r.height;
+  const p = { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+  if (!S.ptA || (S.ptA && S.ptB)) { S.ptA = p; S.ptB = null; $('calibInfo').textContent = 'bod A nastaven · klikněte bod B'; }
+  else { S.ptB = p; const d = Math.hypot(p.x-S.ptA.x, p.y-S.ptA.y);
+    $('calibInfo').textContent = `A–B = ${Math.round(d)} px · zadejte reálnou vzdálenost a potvrďte`;
+    $('inKnown').focus(); }
+  drawPins();
+};
+$('btnCalib').onclick = () => {
+  if (!S.ptA || !S.ptB) { log('Kalibrace: nejdřív vyberte dva body kliknutím do plánu.', 'w'); return; }
+  const px = Math.hypot(S.ptB.x-S.ptA.x, S.ptB.y-S.ptA.y);
+  const m = Number($('inKnown').value);
+  if (!(px > 0) || !(m > 0)) { log('Kalibrace: zadejte kladnou vzdálenost v metrech.', 'e'); return; }
+  S.pxPerM = px / m;
+  $('chipScale').textContent = `1 px = ${(1/S.pxPerM*1000).toFixed(1)} mm`;
+  $('calibInfo').textContent = `kalibrováno: 1 m = ${Math.round(S.pxPerM)} px`;
+  stepState(3,'done'); stepState(4,'');
+  $('btnBuild').disabled = false;
+  log(`Měřítko potvrzeno: ${Math.round(S.pxPerM)} px = 1 m (A–B = ${m} m)`);
+  drawPins();
+};
+
+/* ══════════════ 4 · 3D TRASA ══════════════ */
+$('btnBuild').onclick = () => {
+  try {
+    stepState(4,'run'); setStatus('STAVÍM 3D…');
+    buildRoute();
+    build3D();
+    stepState(4,'done'); stepState(5,'');
+    $('btnExport').disabled = false;
+    setStatus(`3D HOTOVO · ${S.route.length} ÚSEKŮ · ${S.structure.length} SLOUPŮ`);
+    log(`3D: ${S.route.length} úseků trasy, ${S.structure.length} sloupů, strop ${S.planInfo.ceilingHeightM ? S.planInfo.ceilingHeightM.toFixed(2)+' m' : 'neurčeno'}`);
+  } catch (err) {
+    stepState(4,'err'); setStatus('CHYBA 3D', true);
+    log('3D selhalo: ' + err.message, 'e');
+  }
+};
+
+function buildRoute() {
+  const pxm = S.pxPerM;
+  const toM = (px, py) => ({ x: (px - S.planCanvas.width/2)/pxm, z: -(py - S.planCanvas.height/2)/pxm });
+  const ducts = S.hits.filter((h) => h.hit.type==='duct_round' || h.hit.type==='duct_rect').map((h) => ({ h, ...toM(h.px, h.py) }));
+  const mounts = S.hits.filter((h) => h.hit.type==='mounting').map((h) => ({ h, ...toM(h.px, h.py) }));
+  const levels = S.hits.filter((h) => h.hit.type==='level').map((h) => ({ h, ...toM(h.px, h.py) }));
+  const cols = S.hits.filter((h) => h.hit.type==='column' && h.hit.num >= 100).map((h) => ({ h, ...toM(h.px, h.py) }));
+  const ceil = S.hits.find((h) => h.hit.type==='ceiling');
+  const stories = [...new Set(S.hits.filter((h)=>h.hit.type==='story').map((h)=>h.hit.lvl))].sort((a,b)=>a-b);
+  const defElev = Number($('inElev').value) || 2.8;
+  const ceilingM = ceil ? ceil.hit.m : 3.0;
+
+  const near = (list, x, z, maxD) => {
+    let best=null, bd=maxD;
+    for (const it of list) { const d = Math.hypot(it.x-x, it.z-z); if (d<=bd){best=it;bd=d;} }
+    return best;
+  };
+
+  const route = [];
+  if (ducts.length >= 2) {
+    const rest = [...ducts];
+    let cur = rest.reduce((a,b) => (a.x < b.x ? a : b));
+    const chain = [cur]; rest.splice(rest.indexOf(cur),1);
+    while (rest.length) {
+      cur = rest.reduce((a,b) => (Math.hypot(a.x-chain.at(-1).x, a.z-chain.at(-1).z) < Math.hypot(b.x-chain.at(-1).x, b.z-chain.at(-1).z) ? a : b));
+      chain.push(cur); rest.splice(rest.indexOf(cur),1);
+    }
+    chain.forEach((pt, i) => {
+      if (!i) return;
+      const prev = chain[i-1];
+      const len = Math.hypot(pt.x-prev.x, pt.z-prev.z);
+      if (len < 0.3) return;
+      const midX = (pt.x+prev.x)/2, midZ = (pt.z+prev.z)/2;
+      const isRound = pt.h.hit.type==='duct_round' || prev.h.hit.type==='duct_round';
+      const dRef = [pt,prev].find((p)=>p.h.hit.type==='duct_round') || pt;
+      const rRef = [pt,prev].find((p)=>p.h.hit.type==='duct_rect') || pt;
+      const mount = near(mounts, midX, midZ, 3) || near(levels, midX, midZ, 3);
+      route.push({
+        guid: `OCR-${String(route.length+1).padStart(3,'0')}`,
+        name: `Trasa #${route.length+1} (${isRound ? 'Ø'+dRef.h.hit.d : rRef.h.hit.w+'x'+rRef.h.hit.h})`,
+        shape: isRound ? 'ROUND' : 'RECTANGULAR',
+        diameterMm: isRound ? dRef.h.hit.d : undefined,
+        widthMm: !isRound ? rRef.h.hit.w : undefined,
+        heightMm: !isRound ? rRef.h.hit.h : undefined,
+        lengthMm: Math.round(len*1000),
+        x: +midX.toFixed(3), y: mount ? mount.h.hit.m : defElev, z: +midZ.toFixed(3),
+        rotationY: +(-Math.atan2(-(pt.z-prev.z), pt.x-prev.x)).toFixed(4),
+        source: 'ocr-panel'
+      });
+    });
+  }
+
+  const structure = cols.map((c, i) => ({
+    guid: `OCR-COL-${String(i+1).padStart(3,'0')}`, kind:'column', discipline:'STRUKTURA',
+    name: `Sloup Ø${c.h.hit.num}`,
+    widthMm: c.h.hit.num, heightMm: Math.round(ceilingM*1000), lengthMm: c.h.hit.num,
+    x:+c.x.toFixed(3), y:+(ceilingM/2).toFixed(3), z:+c.z.toFixed(3), rotationY:0
+  }));
+
+  S.route = route; S.structure = structure;
+  S.planInfo = {
+    mode: S.mode,
+    calibratedPxPerM: +pxm.toFixed(2),
+    pxPerM: +pxm.toFixed(2),
+    ductSizeAnnotationCount: ducts.length,
+    mountingElevationsM: [...new Set(mounts.map((m)=>m.h.hit.m))],
+    ceilingHeightM: ceil ? ceil.hit.m : null,
+    storyLevels: stories,
+    columnCount: structure.length,
+    routeLengthM: +(route.reduce((a, s) => a + s.lengthMm, 0) / 1000).toFixed(1)
+  };
+  if (!route.length) log('Trasa nevytvořena: méně než 2 rozměry potrubí (Ø nebo WxH) na výkresu.', 'w');
+}
+
+/* ══════════════ 3D VIEWPORT ══════════════ */
+let v3d = null;
+function build3D() {
+  if (!v3d) {
+    v3d = {};
+    const canvas = $('viewport3d');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0f16);
+    const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth/canvas.clientHeight, 0.1, 500);
+    camera.position.set(9, 8, 11);
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.1); dl.position.set(6,10,4); scene.add(dl);
+    const grid = new THREE.GridHelper(40, 40, 0x24324a, 0x1a2536); scene.add(grid);
+    v3d.group = new THREE.Group(); scene.add(v3d.group);
+    v3d.under = new THREE.Group(); scene.add(v3d.under);
+    (function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+    v3d.renderer = renderer; v3d.camera = camera; v3d.scene = scene; v3d.controls = controls;
+    new ResizeObserver(() => { const w=canvas.clientWidth,h=canvas.clientHeight;
+      if (w&&h){ renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); } }).observe(canvas);
+  }
+  disposeGroup(v3d.group);
+  disposeGroup(v3d.under);
+  const ceiling = S.planInfo.ceilingHeightM || 3.0;
+
+  // 2D podklad jako podlahová textura
+  if (S.planCanvas) {
+    const tex = new THREE.CanvasTexture(S.planCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const wM = S.planCanvas.width / S.pxPerM, dM = S.planCanvas.height / S.pxPerM;
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(wM, dM),
+      new THREE.MeshBasicMaterial({ map: tex, transparent:true, opacity:0.55 }));
+    plane.rotation.x = -Math.PI/2;
+    v3d.under.add(plane);
+    const rimGeo = new THREE.PlaneGeometry(wM, dM);
+    const rim = new THREE.LineSegments(new THREE.EdgesGeometry(rimGeo),
+      new THREE.LineBasicMaterial({ color: 0x4f83ff }));
+    rimGeo.dispose();
+    rim.rotation.x = -Math.PI/2; rim.position.y = 0.01;
+    v3d.under.add(rim);
+  }
+
+  for (const seg of S.route) {
+    const len = Math.max(0.3, seg.lengthMm/1000);
+    const geo = seg.shape==='ROUND'
+      ? new THREE.CylinderGeometry(seg.diameterMm/2000, seg.diameterMm/2000, len, 20).rotateZ(Math.PI/2)
+      : new THREE.BoxGeometry(len, seg.heightMm/1000, seg.widthMm/1000);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      color: 0x4f83ff, roughness:0.35, metalness:0.65, emissive:0x1a3a7f, emissiveIntensity:0.25 }));
+    mesh.position.set(seg.x, seg.y, seg.z);
+    mesh.rotation.y = seg.rotationY;
+    v3d.group.add(mesh);
+    const pin = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffb454 }));
+    pin.position.set(seg.x, seg.y, seg.z); v3d.group.add(pin);
+  }
+  for (const col of S.structure) {
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(col.widthMm/1000, col.heightMm/1000, col.lengthMm/1000),
+      new THREE.MeshStandardMaterial({ color:0x64748b, transparent:true, opacity:0.35, roughness:0.8 }));
+    mesh.position.set(col.x, col.y, col.z);
+    v3d.group.add(mesh);
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color:0x94a3b8 }));
+    edge.position.copy(mesh.position); v3d.group.add(edge);
+  }
+  const ceilLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-12, ceiling, -12), new THREE.Vector3(12, ceiling, -12)]),
+    new THREE.LineDashedMaterial({ color: 0x39c6a5, dashSize:0.4, gapSize:0.25 }));
+  ceilLine.computeLineDistances(); v3d.group.add(ceilLine);
+  v3d.controls.target.set(0, 1.4, 0);
+}
+
+/* ══════════════ 5 · EXPORT ══════════════ */
+$('btnExport').onclick = () => {
+  const out = { exportedAt: new Date().toISOString(), source: 'zoom-pro-ocr-panel', planInfo: S.planInfo, elements: S.route, structure: S.structure };
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type:'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'zoom-pro-2d3d-export.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  log('JSON export stažen (elements + structure + planInfo)');
+};
+
+/* ══════════════ PŘEKRYVNÉ PINY ══════════════ */
+function sizeOverlay() {
+  const o = $('overlay'), c = $('planCanvas');
+  o.width = c.width;
+  o.height = c.height;
+}
+window.addEventListener('resize', () => { if (S.planCanvas) drawPins(); });
+function drawPins() {
+  const o = $('overlay');
+  if (!S.planCanvas) return;
+  o.width = S.planCanvas.width; o.height = S.planCanvas.height;
+  const ctx = o.getContext('2d');
+  ctx.clearRect(0, 0, o.width, o.height);
+  const dispW = o.clientWidth || o.width;
+  const sc = o.width / dispW;
+  const drawPin = (px, py, color, label) => {
+    const r = 9 * sc;
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5 * sc;
+    ctx.beginPath();
+    ctx.moveTo(px-r, py); ctx.lineTo(px+r, py); ctx.moveTo(px, py-r); ctx.lineTo(px, py+r);
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(px, py, r*0.75, 0, Math.PI*2); ctx.stroke();
+    if (label) { ctx.font = `${13*sc}px 'JetBrains Mono'`; ctx.fillStyle = color;
+      ctx.fillText(label, px + 14*sc, py - 10*sc); }
+  };
+  for (const h of S.hits) {
+    const color = h.hit.type.startsWith('duct') ? '#ffb454' : h.hit.type==='mounting' ? '#39c6a5'
+      : h.hit.type==='ceiling' ? '#39c6a5' : h.hit.type==='column' ? '#94a3b8' : '#4f83ff';
+    drawPin(h.px, h.py, color, h.hit.value);
+  }
+  for (const [p, col] of [[S.ptA,'#ff6b7a'],[S.ptB,'#ff6b7a']])
+    if (p) drawPin(p.x, p.y, col, null);
+  if (S.ptA && S.ptB) {
+    ctx.strokeStyle = '#ff6b7a'; ctx.setLineDash([6*sc, 5*sc]); ctx.lineWidth = 2*sc;
+    ctx.beginPath(); ctx.moveTo(S.ptA.x, S.ptA.y); ctx.lineTo(S.ptB.x, S.ptB.y); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+/* ══════════════ DEMO VÝKRES ══════════════ */
+$('btnDemo').onclick = () => {
+  stepState(1,'run'); resetData();
+  S.mode = 'ocr';
+  const c = $('planCanvas');
+  c.width = 1600; c.height = 1000;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#f5f4ef'; ctx.fillRect(0,0,c.width,c.height);
+  ctx.strokeStyle = '#334155'; ctx.fillStyle = '#334155';
+  ctx.lineWidth = 3; ctx.strokeRect(120, 120, 1360, 760);
+  ctx.lineWidth = 1; ctx.strokeStyle = '#c8cdd6';
+  for (let x=120; x<=1480; x+=170) { ctx.beginPath(); ctx.moveTo(x,120); ctx.lineTo(x,880); ctx.stroke(); }
+  for (let y=120; y<=880; y+=152) { ctx.beginPath(); ctx.moveTo(120,y); ctx.lineTo(1480,y); ctx.stroke(); }
+  ctx.strokeStyle = '#64748b';
+  for (const [cx,cy] of [[290,290],[780,290],[1270,290],[290,710],[780,710],[1270,710]]) {
+    ctx.beginPath(); ctx.arc(cx,cy,22,0,Math.PI*2); ctx.stroke();
+  }
+  ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(180,500); ctx.lineTo(780,500); ctx.lineTo(780,780); ctx.lineTo(1400,780); ctx.stroke();
+  ctx.fillStyle = '#111827'; ctx.font = '600 26px sans-serif';
+  const put = (t,x,y) => ctx.fillText(t,x,y);
+  put('VZT Ø400', 380, 460);
+  put('Ø400', 900, 470);
+  put('Ø315', 1150, 830);
+  put('500 x 300', 600, 540);
+  put('VLH +2.800', 350, 590);
+  put('VLH +3.100', 1000, 740);
+  put('VÝŠKA STROPU 3.50', 120, 90);
+  put('1. NP', 1450, 870);
+  put('SLoup Ø500', 745, 335);
+  put('SLoup Ø500', 1235, 335);
+  put('SLoup Ø400', 255, 755);
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+  ctx.strokeRect(200,200,500,180); ctx.strokeRect(1100,300,260,160);
+  $('dropZone').style.display='none';
+  $('canvasStage').style.display='inline-block';
+  $('planWrap').classList.add('has');
+  $('chipSource').textContent = 'demo-vzt-plan.png';
+  $('chipMode').textContent = 'OCR (raster)';
+  S.planCanvas = c; sizeOverlay();
+  stepState(1,'done'); stepState(2,''); $('btnOcr').disabled = false;
+  $('btnOcr').textContent = 'Číst výkres (OCR)';
+  setStatus('DEMO VÝKRES PŘIPRAVEN');
+  log('Demo: syntetický výkres s anotacemi Ø400/Ø315/500×300, VLH, strop 3,50, 1. NP, sloupy Ø400–500. Spusťte krok 2.');
+};
+
+function resetData() {
+  S.hits=[]; S.rawLines=[]; S.route=[]; S.structure=[]; S.planInfo=null;
+  S.ptA=null; S.ptB=null; S.pxPerM=null;
+  $('chipAnno').textContent='0'; $('chipScale').textContent='nekalibrováno';
+  $('calibInfo').textContent='vyberte dva body kliknutím do plánu';
+  $('annoRows').innerHTML='<tr><td colspan="3" style="color:var(--ink-dim)">zatím žádné</td></tr>';
+  $('summary').querySelectorAll('.val').forEach((el)=>{ el.textContent='—'; el.classList.remove('hit'); });
+  $('btnCalib').disabled=true; $('btnBuild').disabled=true; $('btnExport').disabled=true;
+  $('pillMode').style.display='none'; $('pillVec').style.display='none';
+  [2,3,4,5].forEach((n)=>stepState(n,null));
+  if (S.planCanvas) drawPins();
+  if (v3d) { disposeGroup(v3d.group); disposeGroup(v3d.under); }
+}
+log('Panel připraven. Nahrajte PDF/DXF/obrázek výkresu nebo spusťte demo.', 'w');
+</script>
+</body>
+</html>
