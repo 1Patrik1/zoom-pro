@@ -8,7 +8,9 @@ import { Box, ChevronDown, Info, Ruler, ShieldAlert, Wrench } from 'lucide-react
  * Výběr scény je jedno rozbalovací menu; scény se načítají líně.
  */
 
-const SCENES = [
+export const SCENE_STORAGE_KEY = 'zoompro:scenes3d:selected';
+
+export const SCENES = [
   {
     id: 'vzt',
     label: 'VZT trasa a kusovník',
@@ -32,24 +34,40 @@ const SCENES = [
   },
 ];
 
+function readStoredSceneId() {
+  try {
+    const saved = sessionStorage.getItem(SCENE_STORAGE_KEY);
+    if (saved && SCENES.some((s) => s.id === saved)) return saved;
+  } catch { /* ignore storage restrictions */ }
+  return 'vzt';
+}
+
 const LazyCollisionsPage = lazy(() => import('../collisions/CollisionsPage.jsx').then((m) => ({ default: m.CollisionsPage })));
 const LazyIfcPage = lazy(() => import('../ifc/IfcPage.jsx').then((m) => ({ default: m.IfcPage })));
 const LazyRouteBuilder3D = lazy(() => import('../vzt/RouteBuilder3D.jsx').then((m) => ({ default: m.RouteBuilder3D })));
 
 export function Scenes3DPage({ db = {}, token = null, user = null, onNavigateTab = () => {}, storageKey = null }) {
-  const [sceneId, setSceneId] = useState('vzt');
+  const [sceneId, setSceneId] = useState(readStoredSceneId);
   const scene = SCENES.find((s) => s.id === sceneId) ?? SCENES[0];
   const SceneIcon = scene.icon;
   // Stejný klíč uložišť tras jako v Kalkulačce — uložené trasy zůstávají kompatibilní.
   const routeKey = storageKey ?? `zoompro:engineering-plan:${db.company?.id || 'local'}`;
 
+  function handleSceneChange(event) {
+    const nextId = event.target.value;
+    setSceneId(nextId);
+    try {
+      sessionStorage.setItem(SCENE_STORAGE_KEY, nextId);
+    } catch { /* ignore storage restrictions */ }
+  }
+
   return (
-    <div className="flex min-h-full flex-col gap-5 p-4 md:p-6">
-      <header className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+    <div className="flex min-h-full flex-col gap-5 p-3 sm:p-4 md:p-6">
+      <header className="rounded-3xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <h1 className="flex items-center gap-2 text-xl font-black text-blue-400">
-              <Box className="h-6 w-6" aria-hidden="true" />
+              <Box className="h-6 w-6 shrink-0" aria-hidden="true" />
               3D scény
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-slate-400">
@@ -57,16 +75,18 @@ export function Scenes3DPage({ db = {}, token = null, user = null, onNavigateTab
               Zvolte scénu z rozbalovacího menu.
             </p>
           </div>
-          <div className="min-w-[280px]">
+          <div className="w-full sm:w-auto sm:min-w-[280px]">
             <label htmlFor="scene-select" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">
               Vybraná scéna
             </label>
             <div className="relative">
               <select
                 id="scene-select"
+                aria-label="Výběr 3D scény"
+                aria-describedby="scene-description"
                 value={sceneId}
-                onChange={(event) => setSceneId(event.target.value)}
-                className="w-full appearance-none rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 pr-10 text-sm font-bold text-white focus:border-blue-500 focus:outline-none"
+                onChange={handleSceneChange}
+                className="w-full appearance-none rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 pr-10 text-sm font-bold text-white transition focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
               >
                 {SCENES.map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
@@ -77,11 +97,11 @@ export function Scenes3DPage({ db = {}, token = null, user = null, onNavigateTab
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-start gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-4">
+        <div className="mt-4 flex flex-wrap items-start gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-3.5 sm:p-4">
           <span className="mt-0.5 rounded-xl bg-blue-500/10 p-2 text-blue-400" aria-hidden="true"><SceneIcon className="h-5 w-5" /></span>
-          <div className="min-w-[240px] flex-1">
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-bold text-white">{scene.label}</p>
-            <p className="mt-1 text-sm text-slate-400">{scene.description}</p>
+            <p id="scene-description" className="mt-1 text-sm text-slate-400">{scene.description}</p>
             <ul className="mt-2 flex flex-wrap gap-2">
               {scene.tags.map((tag) => (
                 <li key={tag} className="rounded-full border border-slate-700 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">{tag}</li>
@@ -93,7 +113,7 @@ export function Scenes3DPage({ db = {}, token = null, user = null, onNavigateTab
 
       <main className="flex-1">
         <Suspense fallback={(
-          <div className="flex h-64 items-center justify-center rounded-3xl border border-slate-800 bg-slate-900 text-sm text-slate-400" role="status">
+          <div className="flex h-64 items-center justify-center rounded-3xl border border-slate-800 bg-slate-900 text-sm text-slate-400" role="status" aria-live="polite">
             Načítám 3D scénu…
           </div>
         )}>
@@ -120,10 +140,10 @@ export function Scenes3DPage({ db = {}, token = null, user = null, onNavigateTab
 /** Scéna VZT trasovače — 3D editor s katalogem a BOM (přesunuto z Kalkulačky). */
 function RouteBuilder3DScene({ storageKey }) {
   return (
-    <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
+    <section className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
       <div>
         <h2 className="flex items-center gap-2 text-lg font-black text-blue-400">
-          <Wrench className="h-5 w-5" aria-hidden="true" />
+          <Wrench className="h-5 w-5 shrink-0" aria-hidden="true" />
           Trasy a kusovník
         </h2>
         <p className="mt-1 text-sm text-slate-400">

@@ -19,7 +19,6 @@ import { ImportsPage } from './features/imports/ImportsPage.jsx';
 import { ExportsPage } from './features/exports/ExportsPage.jsx';
 import { SignaturesPage } from './features/signatures/SignaturesPage.jsx';
 import { AssistantPage } from './features/assistant/AssistantPage.jsx';
-import { CollisionsPage } from './features/collisions/CollisionsPage.jsx';
 import { ProjectAssistantPage } from './features/troubleshooting/ProjectAssistantPage.jsx';
 import { PrintPage } from './features/print/PrintPage.jsx';
 import { LicensingPage } from './features/licensing/LicensingPage.jsx';
