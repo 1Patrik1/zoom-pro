@@ -20,6 +20,80 @@ function isoDay(value) {
   return ymd(value);
 }
 
+function toWorldAabb(item, fallbackMm = 300) {
+  const isRound = String(item?.shape || '').toUpperCase() === 'ROUND';
+  const diaM = (Number(item?.diameterMm) || Number(item?.widthMm) || fallbackMm) / 1000;
+  const dimW = isRound ? diaM : (Number(item?.widthMm) || fallbackMm) / 1000;
+  const dimH = isRound ? diaM : (Number(item?.heightMm) || fallbackMm) / 1000;
+  const dimL = (Number(item?.lengthMm) || Number(item?.widthMm) || fallbackMm) / 1000;
+  const rotY = Number.isFinite(Number(item?.rotationY)) ? Number(item.rotationY) : 0;
+  const c = Math.abs(Math.cos(rotY));
+  const s = Math.abs(Math.sin(rotY));
+  const hx = (dimL / 2) * c + (dimW / 2) * s;
+  const hz = (dimL / 2) * s + (dimW / 2) * c;
+  const hy = dimH / 2;
+  return {
+    cx: Number(item?.x) || 0,
+    cy: Number(item?.y) || 0,
+    cz: Number(item?.z) || 0,
+    hx,
+    hy,
+    hz,
+    halfProfileM: Math.max(dimW, dimH) / 2,
+  };
+}
+
+/**
+ * AABB detekce kolizí prvků tras proti stavební struktuře (sloupy, stěny).
+ * Tolerance = polovina profilu prvku trasy (přímý průnik = CRITICAL, v toleranci = WARNING).
+ */
+export function checkStructureCollisions(elements = [], structure = []) {
+  if (!Array.isArray(elements) || !Array.isArray(structure) || !elements.length || !structure.length) {
+    return [];
+  }
+  const clashes = [];
+  const routeItems = elements.filter((el) => el && String(el.discipline || '').toUpperCase() !== 'STRUKTURA');
+  const structBoxes = structure.filter(Boolean).map((st, idx) => ({
+    st,
+    idx,
+    box: toWorldAabb(st, 300),
+  }));
+
+  for (let ei = 0; ei < routeItems.length; ei++) {
+    const el = routeItems[ei];
+    const eb = toWorldAabb(el, 250);
+    const toleranceM = eb.halfProfileM;
+    for (const { st, idx: si, box: sb } of structBoxes) {
+      const gapX = Math.abs(eb.cx - sb.cx) - (eb.hx + sb.hx);
+      const gapY = Math.abs(eb.cy - sb.cy) - (eb.hy + sb.hy);
+      const gapZ = Math.abs(eb.cz - sb.cz) - (eb.hz + sb.hz);
+      if (gapX <= toleranceM && gapY <= toleranceM && gapZ <= toleranceM) {
+        const hardClash = gapX < 0 && gapY < 0 && gapZ < 0;
+        const maxGap = Math.max(gapX, gapY, gapZ);
+        const cx = Number(((eb.cx + sb.cx) / 2).toFixed(3));
+        const cy = Number(((eb.cy + sb.cy) / 2).toFixed(3));
+        const cz = Number(((eb.cz + sb.cz) / 2).toFixed(3));
+        clashes.push({
+          id: `STRUCT-CLASH-${ei + 1}-${si + 1}`,
+          kind: 'STRUCTURE_CLASH',
+          severity: hardClash ? 'CRITICAL' : 'WARNING',
+          elementGuid: el.guid || `EL-${ei + 1}`,
+          elementName: el.name || el.guid || `Prvek #${ei + 1}`,
+          structureGuid: st.guid || `STR-${si + 1}`,
+          structureName: st.name || st.guid || `Struktura #${si + 1}`,
+          toleranceM: Number(toleranceM.toFixed(3)),
+          clearanceM: Number(Math.max(0, maxGap).toFixed(3)),
+          coordinates3d: { x: cx, y: cy, z: cz },
+          description: hardClash
+            ? `Přímý průnik ${el.name || el.guid || 'trasy'} se strukturou ${st.name || st.guid || 'konstrukcí'}.`
+            : `Ochranná vzdálenost porušena (${Math.max(0, maxGap).toFixed(2)} m ≤ tolerance ${toleranceM.toFixed(2)} m): ${el.name || el.guid} ↔ ${st.name || st.guid}.`,
+        });
+      }
+    }
+  }
+  return clashes;
+}
+
 export const collisionsService = {
   async detectAndPersist(user) {
     const cid = user.companyId;
@@ -261,6 +335,10 @@ export const collisionsService = {
     const { rows } = await collisionsRepo.setLocation(user.companyId, collisionId, location);
     if (!rows.length) throw new HttpError(404, 'Kolize nebyla nalezena.');
     return { ok: true, collision: rows[0] };
+  },
+
+  checkStructureCollisions(elements, structure) {
+    return checkStructureCollisions(elements, structure);
   },
 
   async setStatus(user, collisionId, status) {

@@ -160,9 +160,14 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
       });
       if (res.underlay) setUnderlayPlan(res.underlay);
       const shouldReplace = forceReplace !== null ? forceReplace : replaceDemoOnConvert;
-      if (res.elements?.length) {
-        setElements((prev) => (shouldReplace ? res.elements : [...res.elements, ...prev]));
-        setSelectedGuid(res.elements[0].guid);
+      const incoming = [
+        ...(res.elements || []),
+        ...(res.structure || []).filter((st) => !(res.elements || []).some((el) => el.guid === st.guid))
+      ];
+      if (incoming.length) {
+        setElements((prev) => (shouldReplace ? incoming : [...incoming, ...prev]));
+        setSelectedGuid(incoming[0].guid);
+        setStructureCollisions([]);
       }
       setMsg(res.summary);
     } catch (err) {
@@ -191,11 +196,48 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     }
   }
 
+  const [structureCollisions, setStructureCollisions] = useState([]);
+  const [structureCheckBusy, setStructureCheckBusy] = useState(false);
+
   // Filtrované kolize pro aktuální projekt
   const projectCollisions = useMemo(() => {
     if (!selectedProjectId) return collisions;
     return collisions.filter((c) => c.projectId === selectedProjectId);
   }, [collisions, selectedProjectId]);
+
+  const all3dCollisions = useMemo(
+    () => [...projectCollisions, ...structureCollisions],
+    [projectCollisions, structureCollisions]
+  );
+
+  async function handleCheckStructureCollisions() {
+    const structureEls = elements.filter((el) => String(el.discipline || '').toUpperCase() === 'STRUKTURA');
+    const routeEls = elements.filter((el) => String(el.discipline || '').toUpperCase() !== 'STRUKTURA');
+    if (!structureEls.length) {
+      setMsg('Ve scéně nejsou žádné prvky STRUKTURA (sloupy/stěny) z výkresu.');
+      return;
+    }
+    setStructureCheckBusy(true);
+    try {
+      const res = await api.post('collisions/check-structure', token, {
+        elements: routeEls,
+        structure: structureEls
+      });
+      const found = Array.isArray(res?.collisions) ? res.collisions : [];
+      setStructureCollisions(found);
+      if (found.length) {
+        setShowCollisions(true);
+        setSelectedCollisionId(found[0].id);
+        setMsg(`Kontrola struktury dokončena: nalezeno ${found.length} kolizí trasy se sloupy/stěnami.`);
+      } else {
+        setMsg(`Kontrola struktury dokončena: 0 kolizí (${routeEls.length} prvků vs. ${structureEls.length} prvků STRUKTURA).`);
+      }
+    } catch (err) {
+      setMsg(`Chyba kontroly kolizí se strukturou: ${err?.message || err}`);
+    } finally {
+      setStructureCheckBusy(false);
+    }
+  }
 
   // Statistiky
   const stats = useMemo(() => {
@@ -406,16 +448,25 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
         <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800">
           <span className="text-xs text-slate-400 font-medium flex items-center justify-between">
             Prostorové Kolize
-            <span className="text-[10px] text-rose-400 font-bold">{projectCollisions.length} bodů</span>
+            <span className="text-[10px] text-rose-400 font-bold">{all3dCollisions.length} bodů</span>
           </span>
-          <div className="flex items-center justify-between mt-2">
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
             <button
+              type="button"
               onClick={() => setShowCollisions(!showCollisions)}
               className={`text-xs px-2.5 py-1 rounded-lg border font-semibold transition-all ${
                 showCollisions ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-400'
               }`}
             >
               {showCollisions ? 'Majáky zapnuty' : 'Skryto v 3D'}
+            </button>
+            <button
+              type="button"
+              disabled={structureCheckBusy}
+              onClick={handleCheckStructureCollisions}
+              className="text-xs px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-semibold transition-all disabled:opacity-50"
+            >
+              {structureCheckBusy ? 'Kontroluji…' : 'Zkontrolovat kolize se strukturou'}
             </button>
           </div>
         </div>
@@ -453,7 +504,8 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
       {/* 3D INTERAKTIVNÍ VIEWER */}
       <Ifc3DViewer
         elements={elements}
-        collisions={projectCollisions}
+        collisions={all3dCollisions}
+        underlayPlan={underlayPlan}
         selectedGuid={selectedGuid}
         selectedCollisionId={selectedCollisionId}
         onSelectElement={(guid) => setSelectedGuid(guid)}
