@@ -101,3 +101,20 @@ export function getGeolocationSchedule(projects = []) {
     return start === end ? '1-7 00:00-23:59' : '1-7 ' + start + '-' + end;
   }))];
 }
+
+const MAX_OPEN_SHIFT_MS = 18 * 60 * 60 * 1000;
+
+export function resolveOpenAttendanceSession(attendance = [], userId, nowMs = Date.now()) {
+  if (!Array.isArray(attendance) || !userId) return null;
+  const uid = String(userId);
+  const cutoff = nowMs - MAX_OPEN_SHIFT_MS;
+  const latest = attendance
+    .filter((item) => {
+      if (!item || String(item.userId) !== uid) return false;
+      const ts = new Date(item.createdAt || item.checkIn || 0).getTime();
+      return Number.isFinite(ts) && ts >= cutoff && ts <= nowMs + 5 * 60 * 1000;
+    })
+    .sort((a, b) => new Date(b.createdAt || b.checkIn || 0).getTime() - new Date(a.createdAt || a.checkIn || 0).getTime())[0];
+  if (!latest || latest.type !== 'PRICHOD' || latest.status !== 'PRACE') return null;
+  return latest;
+}

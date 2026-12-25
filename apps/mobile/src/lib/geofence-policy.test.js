@@ -8,6 +8,8 @@ import {
   hasProjectCoordinates,
   isWithinProjectShift,
   getGeolocationSchedule
+,
+  resolveOpenAttendanceSession
 } from './geofence-policy.js';
 
 test('automatic attendance only includes active projects assigned to this user in AUTO or COMBINED mode', () => {
@@ -100,4 +102,23 @@ test('nearest project within its configured radius wins and coordinates at zero 
   ];
   assert.equal(findProjectAtPosition(point, projects).id, 'near');
   assert.equal(findProjectAtPosition(point, [{ lat: 1, lng: 1, radius: 10 }]), null);
+});
+
+test('resolveOpenAttendanceSession preserves overnight shift across midnight and closes after ODCHOD', () => {
+  const nowMs = new Date('2026-12-25T05:30:00.000Z').getTime();
+  const open = resolveOpenAttendanceSession([
+    { id: '1', userId: 'u1', projectId: 'p1', type: 'PRICHOD', status: 'PRACE', createdAt: '2026-12-24T22:00:00.000Z' }
+  ], 'u1', nowMs);
+  assert.equal(open?.projectId, 'p1');
+
+  const closed = resolveOpenAttendanceSession([
+    { id: '1', userId: 'u1', projectId: 'p1', type: 'PRICHOD', status: 'PRACE', createdAt: '2026-12-24T22:00:00.000Z' },
+    { id: '2', userId: 'u1', projectId: 'p1', type: 'ODCHOD', status: 'PRACE', createdAt: '2026-12-25T05:00:00.000Z' }
+  ], 'u1', nowMs);
+  assert.equal(closed, null);
+
+  const stale = resolveOpenAttendanceSession([
+    { id: '0', userId: 'u1', projectId: 'p1', type: 'PRICHOD', status: 'PRACE', createdAt: '2026-12-23T07:00:00.000Z' }
+  ], 'u1', nowMs);
+  assert.equal(stale, null);
 });

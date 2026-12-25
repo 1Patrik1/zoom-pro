@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { MapPin, LogIn, LogOut, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { getPosition } from '../lib/media.js';
+import { resolveOpenAttendanceSession } from '../lib/geofence-policy.js';
 
 export function AttendanceScreen({ token, user }) {
   const [projects, setProjects] = useState([]);
@@ -14,21 +15,29 @@ export function AttendanceScreen({ token, user }) {
   const [err, setErr] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     api.request('/api/sync', { token }).then((r) => {
-      setProjects(r?.projects || []);
-      setAttendance(r?.attendance || []);
-      const ownAssignments = (r?.assignments || []).filter((item) => item.userId === user?.id);
+      if (cancelled) return;
+      const projList = Array.isArray(r?.projects) ? r.projects : [];
+      const attList = Array.isArray(r?.attendance) ? r.attendance : [];
+      const allAssignments = Array.isArray(r?.assignments) ? r.assignments : [];
+      const ownAssignments = allAssignments.filter((item) => String(item?.userId) === String(user?.id));
+      setProjects(projList);
+      setAttendance(attList);
       setAssignments(ownAssignments);
-      if (user?.role !== 'MONTER' && ownAssignments.length) setProjectId(ownAssignments[0].projectId);
+      if (ownAssignments.length) setProjectId(ownAssignments[0].projectId || '');
     }).catch(() => {});
-  }, []);
+    return () => { cancelled = true; };
+  }, [token, user?.id, user?.role]);
+
   const isMonter = user?.role === 'MONTER';
-  const assignedProjects = assignments.map((item) => projects.find((project) => project.id === item.projectId)).filter(Boolean);
-  const todayKey = new Date().toLocaleDateString('sv-SE');
-  const latestOwnToday = attendance.filter((item) => item.userId === user?.id
-    && new Date(item.createdAt || item.checkIn).toLocaleDateString('sv-SE') === todayKey)
-    .sort((a, b) => new Date(b.createdAt || b.checkIn) - new Date(a.createdAt || a.checkIn))[0];
-  const nextKind = latestOwnToday?.type === 'PRICHOD' ? 'OUT' : 'IN';
+  const safeProjects = Array.isArray(projects) ? projects : [];
+  const safeAssignments = Array.isArray(assignments) ? assignments : [];
+  const assignedProjects = safeAssignments
+    .map((item) => safeProjects.find((project) => project.id === item.projectId))
+    .filter(Boolean);
+  const openSession = resolveOpenAttendanceSession(attendance, user?.id);
+  const nextKind = openSession ? 'OUT' : 'IN';
 
   const locate = async () => {
     setErr(''); setMsg('');
@@ -36,19 +45,22 @@ export function AttendanceScreen({ token, user }) {
       setLoading(true);
       const p = await getPosition();
       setPos(p);
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setErr(e?.message || 'Nepodařilo se zjistit polohu.'); }
     finally { setLoading(false); }
   };
 
   const submit = async (kind, status = 'PRACE') => {
     setErr(''); setMsg('');
     if (status === 'PRACE' && !pos) { setErr('Nejdřív klikni „Zjistit polohu".'); return; }
+    const resolvedProjectId = status === 'PRACE'
+      ? (isMonter ? (openSession?.projectId || projectId || assignedProjects[0]?.id || null) : (projectId || null))
+      : null;
     setLoading(true);
     try {
       const r = await api.requestOrQueue('/api/attendance', {
         method: 'POST', token,
         body: {
-          projectId: status === 'PRACE' ? (isMonter ? null : projectId || null) : null,
+          projectId: resolvedProjectId,
           type: status === 'PRACE' ? (kind === 'IN' ? 'PRICHOD' : 'ODCHOD') : 'ABSENCE',
           status,
           lat: pos?.lat,
@@ -59,14 +71,14 @@ export function AttendanceScreen({ token, user }) {
       setAttendance((current) => [r.attendance || {
         id: `local-${Date.now()}`,
         userId: user?.id,
-        projectId: status === 'PRACE' ? (isMonter ? null : projectId || null) : null,
+        projectId: resolvedProjectId,
         type: status === 'PRACE' ? (kind === 'IN' ? 'PRICHOD' : 'ODCHOD') : 'ABSENCE',
         status,
         createdAt: new Date().toISOString()
-      }, ...current]);
+      }, ...(Array.isArray(current) ? current : [])]);
       if (r.queued) setMsg('Offline — uloženo do fronty (odešle se v Sync).');
       else setMsg(status === 'PRACE' ? (kind === 'IN' ? 'Příchod zaznamenán ✅' : 'Odchod zaznamenán ✅') : 'Nepřítomnost nahlášena ✅');
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setErr(e?.message || 'Uložení docházky selhalo.'); }
     finally { setLoading(false); }
   };
 
@@ -78,17 +90,29 @@ export function AttendanceScreen({ token, user }) {
       </header>
 
       <section className="card">
-        {!isMonter ? <label className="block text-sm">
-          <span className="font-black text-slate-300">Projekt</span>
-          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}
-            className="mt-1 w-full rounded-2xl bg-slate-800 px-3 py-3 text-white outline-none">
-            <option value="">— bez projektu —</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label> : <div className="rounded-2xl bg-slate-800 px-3 py-3 text-sm">
-          <span className="font-black text-slate-300">Přiřazený projekt</span>
-          <p className="mt-1 text-white">{assignedProjects.find((p) => p.id === projectId)?.name || 'Automaticky podle přiřazení'}</p>
-        </div>}
+        {!isMonter ? (
+          <label className="block text-sm">
+            <span className="font-black text-slate-300">Projekt</span>
+            <select value={projectId} onChange={(e) => setProjectId(e.target.value)}
+              className="mt-1 w-full rounded-2xl bg-slate-800 px-3 py-3 text-white outline-none">
+              <option value="">— bez projektu —</option>
+              {safeProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+        ) : assignedProjects.length > 1 ? (
+          <label className="block text-sm">
+            <span className="font-black text-slate-300">Přiřazený projekt</span>
+            <select value={projectId} onChange={(e) => setProjectId(e.target.value)}
+              className="mt-1 w-full rounded-2xl bg-slate-800 px-3 py-3 text-white outline-none">
+              {assignedProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+        ) : (
+          <div className="rounded-2xl bg-slate-800 px-3 py-3 text-sm">
+            <span className="font-black text-slate-300">Přiřazený projekt</span>
+            <p className="mt-1 text-white">{assignedProjects.find((p) => p.id === projectId)?.name || assignedProjects[0]?.name || 'Automaticky podle přiřazení'}</p>
+          </div>
+        )}
 
         <button onClick={locate} className="btn-ghost w-full mt-3" disabled={loading}>
           {loading ? <RefreshCw size={16} className="animate-spin" /> : <MapPin size={16} />}

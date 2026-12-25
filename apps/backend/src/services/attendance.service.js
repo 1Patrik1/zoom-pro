@@ -91,7 +91,7 @@ export const attendanceService = {
       companyId: user.companyId,
       projectId,
       type: payload.type,
-      status: payload.status,
+      status: payload.status || 'PRACE',
       lat,
       lng,
       note: noteParts.join(' | ') || null,

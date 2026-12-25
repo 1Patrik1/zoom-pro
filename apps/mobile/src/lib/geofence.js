@@ -33,12 +33,8 @@ function toPoint(location) {
 }
 
 function attendanceFromSync(attendance = [], userId) {
-  const today = new Date().toLocaleDateString('sv-SE');
-  const latest = attendance
-    .filter((item) => String(item.userId) === String(userId)
-      && new Date(item.createdAt || item.checkIn || 0).toLocaleDateString('sv-SE') === today)
-    .sort((a, b) => new Date(b.createdAt || b.checkIn || 0) - new Date(a.createdAt || a.checkIn || 0))[0];
-  if (latest?.type !== 'PRICHOD' || latest.status !== 'PRACE' || !latest.projectId) return null;
+  const latest = resolveOpenAttendanceSession(attendance, userId);
+  if (!latest?.projectId) return null;
   return { projectId: String(latest.projectId), userId: String(userId), source: 'attendance-sync' };
 }
 
