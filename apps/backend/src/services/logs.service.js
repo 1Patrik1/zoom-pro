@@ -1,4 +1,6 @@
 import { logsRepo } from '../repositories/logs.repo.js';
+import { query } from '../config/db.js';
+import { HttpError } from '../utils/http-error.js';
 
 function sanitizeAttachments(attachments) {
   if (!Array.isArray(attachments)) return [];
@@ -11,9 +13,20 @@ function sanitizeAttachments(attachments) {
 
 export const logsService = {
   async create(user, payload) {
+    const projectId = payload.projectId || null;
+    if (projectId) {
+      const project = await query(
+        'SELECT id FROM "Project" WHERE id = $1 AND "companyId" = $2',
+        [projectId, user.companyId]
+      );
+      if (!project.rows?.length) {
+        throw new HttpError(404, 'Projekt nebyl nalezen ve vaší firmě.');
+      }
+    }
+
     const result = await logsRepo.create({
       companyId: user.companyId,
-      projectId: payload.projectId || null,
+      projectId,
       authorId: user.id,
       date: payload.date,
       weather: payload.weather,

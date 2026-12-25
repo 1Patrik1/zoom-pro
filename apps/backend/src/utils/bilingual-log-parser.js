@@ -84,15 +84,18 @@ function escHtml(v) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-export function renderBautagebuchHtml({ companyName = 'Zoom Pro', projectName = 'Projekt', logs = [] }) {
-  const rowsHtml = (Array.isArray(logs) ? logs : []).map((log) => {
-    const dt = log.logDate ? new Date(log.logDate).toLocaleDateString('cs-CZ') : '-';
-    const cz = escHtml(log.content || '');
-    const de = escHtml(translateHvacCzToDe(log.content || ''));
-    const weather = escHtml(log.weather || '-');
+export function renderBautagebuchHtml({ companyName = 'Zoom Pro', projectName = 'Projekt', logs = [] } = {}) {
+  const safeLogs = Array.isArray(logs) ? logs : [];
+  const rowsHtml = safeLogs.map((log) => {
+    const parsedDate = log?.logDate ? new Date(log.logDate) : null;
+    const dt = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toLocaleDateString('cs-CZ') : '-';
+    const cz = escHtml(log?.content || '');
+    const de = escHtml(translateHvacCzToDe(log?.content || ''));
+    const weather = escHtml(log?.weather || '-');
     return `<tr>
       <td>${dt}</td>
       <td>${weather}</td>
@@ -121,7 +124,7 @@ export function renderBautagebuchHtml({ companyName = 'Zoom Pro', projectName = 
 <body>
   <button class="no-print" onclick="window.print()" style="margin-bottom:12px;padding:8px 14px;cursor:pointer;">Tisk / Uložit jako PDF (Drucken / Als PDF speichern)</button>
   <h1>Stavební deník / Bautagebuch</h1>
-  <div class="meta"><strong>Firma:</strong> ${escHtml(companyName)} &nbsp;|&nbsp; <strong>Projekt:</strong> ${escHtml(projectName)} &nbsp;|&nbsp; <strong>Záznamů:</strong> ${logs.length}</div>
+  <div class="meta"><strong>Firma:</strong> ${escHtml(companyName)} &nbsp;|&nbsp; <strong>Projekt:</strong> ${escHtml(projectName)} &nbsp;|&nbsp; <strong>Záznamů:</strong> ${safeLogs.length}</div>
   <table>
     <thead>
       <tr>

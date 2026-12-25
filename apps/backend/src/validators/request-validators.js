@@ -160,6 +160,9 @@ export const validators = {
       optionalStringArray(body.attachments, 'attachments')
     ]);
   },
+  logParseVoice(body) {
+    return collect([requiredString(body.text, 'text', 1)]);
+  },
   logCreate(body) {
     return collect([
       requiredUuidish(body.projectId, 'projectId'),
