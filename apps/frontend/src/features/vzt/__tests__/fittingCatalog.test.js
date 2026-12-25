@@ -8,11 +8,11 @@ describe('built-in HVAC fittings', () => {
   const variants = HVAC_FITTING_CATALOG.flatMap((family) => family.variants);
 
   it('has stable unique IDs and a valid size set for every category and profile', () => {
-    expect(Object.keys(HVAC_CATALOG_CATEGORIES)).toHaveLength(12);
-    expect(HVAC_FITTING_CATALOG).toHaveLength(62);
-    expect(new Set(HVAC_FITTING_CATALOG.map((family) => family.id)).size).toBe(62);
-    expect(variants).toHaveLength(765);
-    expect(new Set(variants.map((variant) => variant.id)).size).toBe(765);
+    expect(Object.keys(HVAC_CATALOG_CATEGORIES)).toHaveLength(13);
+    expect(HVAC_FITTING_CATALOG).toHaveLength(78);
+    expect(new Set(HVAC_FITTING_CATALOG.map((family) => family.id)).size).toBe(78);
+    expect(variants).toHaveLength(962);
+    expect(new Set(variants.map((variant) => variant.id)).size).toBe(962);
     for (const family of HVAC_FITTING_CATALOG) {
       expect(HVAC_CATALOG_CATEGORIES[family.category]).toBeTruthy();
       expect(family.variants.length).toBeGreaterThan(0);
@@ -28,6 +28,24 @@ describe('built-in HVAC fittings', () => {
     }
   });
 
+  it('expands the catalog with fasteners and assembly parts that stay out of 3D geometry and routes', () => {
+    const fasteners = HVAC_FITTING_CATALOG.filter(({ category }) => category === 'fastener');
+    expect(fasteners).toHaveLength(9);
+    expect(fasteners.every(({ type }) => type === null)).toBe(true);
+    const boltHits = filterHvacFittings({ category: 'fastener', query: 'sroubova 200' })
+      .flatMap(({ variants: matches }) => matches.map(({ id }) => id));
+    expect(boltHits[0]).toBe('flange-bolt-set:200');
+    expect(getHvacFittingVariant('flange-bolt-set:200').variant.parameters)
+      .toEqual({ diameter: 200, boltM: 8, count: 8 });
+    expect(getHvacFittingVariant('flange-bolt-set:630').variant.parameters)
+      .toEqual({ diameter: 630, boltM: 12, count: 16 });
+    expect(toHvacComponentPreset('flange-bolt-set:200')).toBeNull();
+    expect(toHvacRouteSegment('flange-bolt-set:200', 'up')).toBeNull();
+    const roofHits = filterHvacFittings({ category: 'accessories', query: 'stresni prechod' })
+      .flatMap(({ variants: matches }) => matches.map(({ id }) => id));
+    expect(roofHits[0]).toBe('roof-penetration:80');
+  });
+
   it('filters by family metadata and matched sizes, including Czech accents and dimension notation', () => {
     expect(filterHvacFittings({ category: 'elbow', shape: 'KULATE', query: 'kruhove 45° Ø 200' })
       .flatMap(({ variants: matches }) => matches.map(({ id }) => id))).toEqual(['round-elbow-45:200']);
@@ -39,7 +57,7 @@ describe('built-in HVAC fittings', () => {
   });
 
   it('returns only recognized component geometry and never invents meshes for catalog-only items', () => {
-    expect(variants.filter(({ id }) => toHvacComponentPreset(id))).toHaveLength(321);
+    expect(variants.filter(({ id }) => toHvacComponentPreset(id))).toHaveLength(338);
     expect(toHvacComponentPreset('rect-round-transition:600x400-355')).toEqual({
       medium: 'VZT', type: 'Redukce', shape: 'PRECHOD', width: 600, height: 400, diameter: 355, length: 350,
     });

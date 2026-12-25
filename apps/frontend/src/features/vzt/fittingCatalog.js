@@ -7,6 +7,7 @@ export const HVAC_CATALOG_CATEGORIES = Object.freeze({
   offset: 'Odsazení', branch: 'Odbočky a rozbočení', closure: 'Záslepky a spojovací díly',
   damper: 'Regulace a uzavírání', acoustic: 'Tlumení hluku', terminal: 'Distribuce vzduchu',
   filtration: 'Filtrace', equipment: 'Ventilátory a jednotky', accessories: 'Montáž a servis',
+  fastener: 'Spojovací materiál',
 });
 
 const round = STANDARD_ROUND_DIAMETERS_MM.filter((d) => d >= 80 && d <= 630);
@@ -27,6 +28,17 @@ const branch = (id, label, shape, sizes, kind, angle) => part(id, 'branch', labe
 
 export const HVAC_ROUTE_DIRECTIONS = Object.freeze({ left: 'Vlevo', right: 'Vpravo', up: 'Nahoru', down: 'Dolů' });
 export const HVAC_MAX_ELBOW_RADIUS_MM = 100000;
+
+// Orientační šroubové sady přírub (EN 1506): závit i počet rostou s průměrem potrubí.
+const roundFlangeBolts = (diameter) => ({
+  boltM: diameter <= 125 ? 6 : diameter <= 315 ? 8 : diameter <= 500 ? 10 : 12,
+  count: diameter <= 125 ? 6 : diameter <= 315 ? 8 : diameter <= 500 ? 12 : 16,
+});
+// Rám EN 1505: počet šroubů z obvodu rámu, orientační rozteč 250 mm.
+const rectFlangeBolts = (width, height) => ({
+  boltM: width <= 300 ? 6 : width <= 600 ? 8 : 10,
+  count: Math.max(4, Math.ceil(2 * (width + height) / 250)),
+});
 
 const definitions = [
   part('spiro', 'duct', 'Rovné potrubí Spiro', 'KULATE', 'Rovné', roundProfiles(() => ({ length: 1000 })), { route: 'straight' }),
@@ -67,11 +79,12 @@ const definitions = [
   part('rect-silencer', 'acoustic', 'Čtyřhranný kulisový tlumič hluku', 'HRANATE', 'Tlumic_Hluku', rectProfiles(() => ({ length: 900 })), { note: 'Kulisy jsou ilustrační; náhled neověřuje akustický útlum.' }),
   catalogOnly('flex-silencer', 'acoustic', 'Ohebný tlumič hluku', 'KULATE', roundProfiles()),
   catalogOnly('round-disc-valve', 'terminal', 'Talířový ventil', 'KULATE', roundProfiles()),
-  catalogOnly('swirl-diffuser', 'terminal', 'Vířivá vyústka', 'KULATE', roundProfiles()),
+  catalogOnly('swirl-diffuser', 'terminal', 'Vířivá výustka', 'KULATE', roundProfiles()),
   catalogOnly('rect-grille', 'terminal', 'Čtyřhranná větrací mřížka', 'HRANATE', rectProfiles()),
   catalogOnly('weather-louvre', 'terminal', 'Protidešťová žaluzie', 'HRANATE', rectProfiles()),
-  catalogOnly('slot-diffuser', 'terminal', 'Štěrbinová vyústka', 'HRANATE', [[300, 50], [600, 50], [900, 75], [1200, 75]].map(([width, height]) => ({ width, height }))),
+  catalogOnly('slot-diffuser', 'terminal', 'Štěrbinová výustka', 'HRANATE', [[300, 50], [600, 50], [900, 75], [1200, 75]].map(([width, height]) => ({ width, height }))),
   catalogOnly('rect-plenum', 'terminal', 'Připojovací plenum', 'HRANATE', rectProfiles()),
+  catalogOnly('round-plenum', 'terminal', 'Kruhové připojovací plenum', 'KULATE', roundProfiles()),
   catalogOnly('round-filter-box', 'filtration', 'Kruhový potrubní filtrační box', 'KULATE', roundProfiles()),
   catalogOnly('panel-filter', 'filtration', 'Panelový filtr', 'HRANATE', rectProfiles()),
   catalogOnly('bag-filter', 'filtration', 'Kapsový filtr', 'HRANATE', rectProfiles()),
@@ -86,6 +99,22 @@ const definitions = [
   catalogOnly('round-hanger', 'accessories', 'Závěsná objímka potrubí', 'KULATE', roundProfiles()),
   catalogOnly('rect-flex-connector', 'accessories', 'Čtyřhranná pružná manžeta', 'HRANATE', rectProfiles()),
   catalogOnly('round-flex-connector', 'accessories', 'Kruhová pružná manžeta', 'KULATE', roundProfiles()),
+  catalogOnly('adjustable-hanger', 'accessories', 'Nastavitelný závěs se svorkou', 'KULATE', roundProfiles()),
+  catalogOnly('roof-penetration', 'accessories', 'Střešní přechod s plechovkou', 'KULATE', roundProfiles()),
+  catalogOnly('fire-sleeve', 'accessories', 'Protipožární průchodka zdivem', 'KULATE', roundProfiles()),
+  catalogOnly('thermal-insulation', 'accessories', 'Tepelná izolace potrubí', 'KULATE', roundProfiles((diameter) => ({ diameter, thickness: 25 })), { note: 'Tloušťka izolace 25 mm; k Ø potrubí se přičítá vnější průměr.' }),
+  catalogOnly('condensate-drain', 'accessories', 'Kondenzační odpad s klopenkou', 'KULATE', roundProfiles()),
+  part('butterfly-damper', 'damper', 'Motýlková klapka', 'KULATE', 'Klapka', roundProfiles(() => ({ length: 300 })), { note: 'Poloha listu i těleso pohonu jsou pouze ilustrační.' }),
+  // --- Spojovací materiál: sady k přírubám, těsnění, spojky, závěsy, upevnění ---
+  part('flange-bolt-set', 'fastener', 'Šroubová sada pro kruhovou přírubu', 'KULATE', null, roundProfiles((diameter) => ({ diameter, ...roundFlangeBolts(diameter) })), { note: 'Počty a závity šroubů jsou orientační (EN 1506); přesnou sadu stanoví výrobce příruby.' }),
+  part('rect-flange-bolt-set', 'fastener', 'Šroubová sada pro čtyřhrannou přírubu', 'HRANATE', null, rectProfiles((width, height) => ({ width, height, ...rectFlangeBolts(width, height) })), { note: 'Počet šroubů vychází z obvodu rámu (orientační rozteč 250 mm).' }),
+  part('round-gasket', 'fastener', 'Těsnění pro kruhovou přírubu', 'KULATE', null, roundProfiles((diameter) => ({ diameter, thickness: 3 }))),
+  part('rect-gasket', 'fastener', 'Těsnění pro čtyřhranný přírubový rám', 'HRANATE', null, rectProfiles((width, height) => ({ width, height, thickness: 3 }))),
+  part('threaded-rod', 'fastener', 'Závitová tyč', 'KULATE', null, [6, 8, 10, 12, 16].map((threadM) => ({ diameter: threadM, length: 1000 })), { note: 'Průměr udává závit M, délka tyče je 1000 mm.' }),
+  part('self-drilling-screw', 'fastener', 'Samovrtávací šroub do plechu', 'KULATE', null, [[3.5, 13], [4.2, 16], [4.8, 25]].map(([diameter, length]) => ({ diameter, length })), { note: 'Průměr udává průměr šroubu, délka udává délku závitu.' }),
+  part('band-coupling', 'fastener', 'Stočná spojka (svorka potrubí)', 'KULATE', null, roundProfiles()),
+  part('aluminium-tape', 'fastener', 'Hliníková lepicí páska', 'KULATE', null, [48, 75].map((tapeWidth) => ({ diameter: tapeWidth })), { note: 'Průměr zde označuje šířku pásky.' }),
+  part('sealant', 'fastener', 'Těsnicí hmota (kartuše)', 'KULATE', null, [{ diameter: 86, volume: 310 }], { note: 'Průměr odpovídá kartuši, objem 310 ml.' }),
 ];
 
 function describeSize({ shape, route, kind }, parameters) {

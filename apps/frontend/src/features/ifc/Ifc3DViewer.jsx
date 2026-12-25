@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 export const DISCIPLINE_COLORS = {
+  STRUKTURA: 0x64748b,
   // VZT
   VZT_SUPPLY: 0x38bdf8,   // Přívod VZT - Azurová
   VZT_EXHAUST: 0xf97316,  // Odtah VZT - Oranžová
@@ -87,6 +88,8 @@ export function Ifc3DViewer({
         else colorKey = 'TOPENI_FLOW';
       } else if (discipline === 'ELEKTRO') {
         colorKey = 'ELEKTRO_TRAY';
+      } else if (discipline === 'STRUKTURA') {
+        colorKey = 'STRUKTURA';
       }
 
       // Rozměry
@@ -330,6 +333,8 @@ export function Ifc3DViewer({
         color: baseColor,
         roughness: 0.35,
         metalness: 0.65,
+        transparent: el.discipline === 'STRUKTURA',
+        opacity: el.discipline === 'STRUKTURA' ? 0.35 : 1,
         wireframe: wireframe,
         emissive: isSelected ? 0xbe123c : 0x000000,
         emissiveIntensity: isSelected ? 0.65 : 0.0

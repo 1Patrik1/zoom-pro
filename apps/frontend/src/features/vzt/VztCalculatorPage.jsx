@@ -9,7 +9,6 @@ import {
 } from './calculations.js';
 import { OffsetPiecePanel } from './OffsetPiecePanel.jsx';
 import { MiniCalculatorsBundle } from './MiniCalculators.jsx';
-import { RouteBuilder3D } from './RouteBuilder3D.jsx';
 import { RoomLoadsPanel } from './RoomLoadsPanel.jsx';
 import { PressureDropPanel } from './PressureDropPanel.jsx';
 import { SystemVisualizer } from './SystemVisualizer.jsx';
@@ -51,7 +50,7 @@ function DoubleCheckCard({ result }) {
   );
 }
 
-export function VztCalculatorPage({ db, onCreate }) {
+export function VztCalculatorPage({ db, onCreate, onNavigateTab = () => {} }) {
   const [activeTab, setActiveTab] = useState('dimension');
   const [saveMessage, setSaveMessage] = useState('');
   const [saveError, setSaveError] = useState('');
@@ -350,7 +349,10 @@ export function VztCalculatorPage({ db, onCreate }) {
             <h2 className="text-lg font-black text-blue-400">Trasy a společné vizualizace</h2>
             <p className="mt-1 text-sm text-slate-400">3D editor používá lokálně zabalený vykreslovací engine a schéma místností níže propojuje VZT, topení a vodu.</p>
           </div>
-          <RouteBuilder3D storageKey={storageKey} />
+          <div className="rounded-2xl border border-blue-900 bg-blue-950/40 p-4 text-sm text-slate-300">
+            <p><span className="font-bold text-white">3D trasovač byl přesunut:</span> najdete ho v novém modulu <span className="font-bold text-blue-400">3D scény</span> — spolu s BIM/IFC a kolizemi, včetně kusovníku a katalogu tvarovek. Trasy i výpočty zůstávají uložené beze změny.</p>
+            <button type="button" onClick={() => onNavigateTab('scenes-3d')} className="mt-3 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-500">Otevřít 3D scény</button>
+          </div>
           <SystemVisualizer rooms={rooms} buildingType={buildingType} outdoorWinterC={outdoorWinterC} indoorC={indoorC} visible={layers} onVisibilityChange={setLayers} onSave={saveEngineeringPlan} />
           <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 text-sm text-slate-300">
             <p><span className="font-bold text-white">Tip:</span> 3D konfigurátor je vhodný hlavně pro rychlé vizuální posouzení redukcí a změn osy. Výpočtová část nahoře zůstává přesnější pro doměry, tlakovou ztrátu a výkaz materiálu.</p>

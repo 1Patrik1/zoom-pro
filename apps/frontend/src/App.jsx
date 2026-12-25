@@ -27,6 +27,7 @@ import { PlatformAdminPage } from './features/licensing/PlatformAdminPage.jsx';
 import { AutoDetectPage } from './features/autodetect/AutoDetectPage.jsx';
 import { DistributionPage } from './features/distribution/DistributionPage.jsx';
 import { IfcPage } from './features/ifc/IfcPage.jsx';
+import { Scenes3DPage } from './features/scenes3d/Scenes3DPage.jsx';
 import { api } from './api/client.js';
 import { useAuth } from './hooks/useAuth.js';
 import { useCriticalAlerts } from './hooks/useCriticalAlerts.js';
@@ -123,15 +124,13 @@ export default function App() {
       case 'denik':
         return <DailyLogPage db={db} onCreate={actions.logCreate} />;
       case 'kalkulacka':
-        return <VztCalculatorPage db={db} onCreate={actions.vztCreate} />;
+        return <VztCalculatorPage db={db} onCreate={actions.vztCreate} onNavigateTab={setTab} />;
       case 'faktury':
         return <InvoicesPage user={auth.user} db={db} token={auth.token} onCreate={actions.invoiceCreate} onAutoCreate={actions.invoiceAutoCreate} onPay={actions.invoicePay} />;
       case 'sklad':
         return <InventoryPage db={db} token={auth.token} onCreateItem={actions.inventoryItemCreate} onCreateMovement={actions.inventoryMovementCreate} />;
       case 'asistent':
         return <AssistantPage db={db} token={auth.token} />;
-      case 'kolize':
-        return <CollisionsPage db={db} token={auth.token} user={auth.user} />;
       case 'projekt-asistent':
         return <ProjectAssistantPage db={db} token={auth.token} user={auth.user} />;
       case 'tlak':
@@ -157,8 +156,8 @@ export default function App() {
         return <DocumentsPage token={auth.token} />;
       case 'vykresy':
         return <PlanViewerPage db={db} token={auth.token} onNavigateTab={setTab} />;
-      case 'ifc-bim':
-        return <IfcPage db={db} token={auth.token} onNavigateTab={setTab} />;
+      case 'scenes-3d':
+        return <Scenes3DPage db={db} token={auth.token} user={auth.user} onNavigateTab={setTab} />;
       case 'imports':
         return <ImportsPage token={auth.token} />;
       case 'exports':
