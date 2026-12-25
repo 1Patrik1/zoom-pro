@@ -59,7 +59,7 @@ Panel v **Platforma → Platební brána** umí uložit předvolbu poskytovatele
 
 ## Dokumentace
 
-- [Modul 3D scény](manual/3D-SCENY.md)
+- [Modul 3D scény](docs/3D-SCENY.md)
 - [Instalace](INSTALL.md)
 - [Architektura](docs/ARCHITEKTURA-PWA-APP.md)
 - [Cloudflare Pages + samostatný backend](SETUP-CLOUDFLARE-WINDOWS.md)
