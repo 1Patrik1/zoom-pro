@@ -71,3 +71,10 @@ A change is done only when:
 - security implications are checked,
 - documentation matches reality,
 - no unapproved destructive action was taken.
+
+## Neměnná pravidla modulu 3D scény (ochrana proti regresím)
+
+- `storageKey` tras = `zoompro:engineering-plan:<companyId>` — nikdy neměnit (zachování uložených tras uživatelů).
+- Pinované počty v `apps/frontend/src/features/vzt/__tests__/fittingCatalog.test.js` (78 rodin / 962 variant / 338 s 3D presetem; segmenty 25/125/82) se mění výhradně současně s katalogem.
+- ID rodin katalogu tvarovek jsou stabilní — nikdy nederivovat z labelů ani indexů pole.
+- OCR pipeline (PDF/obrázky přes tesseract.js, `OCR_MIN_CONFIDENCE`) je volitelné vylepšení: při selhání (offline, špatný sken) musí 2D→3D převod vždy projít původním chováním.

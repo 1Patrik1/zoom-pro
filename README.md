@@ -4,7 +4,7 @@ Multifiremní provozní aplikace pro projekty, docházku, stavební deník, skla
 
 ## Aktuální struktura
 
-- `apps/frontend` — React webová aplikace / PWA.
+- `apps/frontend` — React webová aplikace / PWA (včetně sjednoceného modulu `src/features/scenes3d` pro 3D VZT trasy, BIM/IFC a kolize).
 - `apps/backend` — Node.js + Express API.
 - `apps/mobile` — Capacitor aplikace pro Android/iOS.
 - `schema.prisma` a kořenové očíslované soubory `NNN_*.sql` — schéma a migrace.
@@ -59,6 +59,7 @@ Panel v **Platforma → Platební brána** umí uložit předvolbu poskytovatele
 
 ## Dokumentace
 
+- [Modul 3D scény](manual/3D-SCENY.md)
 - [Instalace](INSTALL.md)
 - [Architektura](docs/ARCHITEKTURA-PWA-APP.md)
 - [Cloudflare Pages + samostatný backend](SETUP-CLOUDFLARE-WINDOWS.md)
