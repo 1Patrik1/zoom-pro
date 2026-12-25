@@ -18,3 +18,25 @@ it('counts each junction once, combines lengths across paths and separates elbow
   expect(rows[2].spec).toContain('R osy 300 mm');
   expect(rows[4].spec).toContain('2× větev Ø160');
 });
+
+it('appends optional fastener sets and gaskets using joint count = segments + 1', () => {
+  const segments = [
+    { type: 'straight', shape: 'rect', a: 500, b: 300, length: 2000 },
+    { type: 'elbow', shape: 'rect', a: 500, b: 300, angle: 90, radius: 400 },
+    { type: 'straight', shape: 'rect', a: 500, b: 300, length: 1500 },
+  ];
+  const base = aggregateRouteBom(segments);
+  expect(base.some((r) => r.kind === 'fastener')).toBe(false);
+
+  const withFasteners = aggregateRouteBom(segments, { includeFasteners: true });
+  const fastenerRows = withFasteners.filter((r) => r.kind === 'fastener');
+  expect(fastenerRows.length).toBe(3);
+  expect(fastenerRows[0].qty).toBe(segments.length + 1);
+  expect(fastenerRows[0].unit).toBe('sada');
+  expect(fastenerRows[1].unit).toBe('m');
+  expect(fastenerRows[1].qty).toBeGreaterThan(0);
+  expect(fastenerRows[2].unit).toBe('kg');
+  expect(fastenerRows[2].qty).toBeGreaterThan(0);
+
+  expect(aggregateRouteBom([], { includeFasteners: true })).toEqual([]);
+});

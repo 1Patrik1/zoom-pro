@@ -31,7 +31,8 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
   const [renderError, setRenderError] = useState('');
   const [segments, setSegments] = useState([]);
   const [routeMessage, setRouteMessage] = useState('');
-  const bom = useMemo(() => aggregateRouteBom(segments), [segments]);
+  const [includeFasteners, setIncludeFasteners] = useState(false);
+  const bom = useMemo(() => aggregateRouteBom(segments, { includeFasteners }), [segments, includeFasteners]);
   const { outlets } = useMemo(() => buildRouteLayout(segments, { geometry: false }), [segments]);
 
   useEffect(() => {
@@ -311,7 +312,13 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
           {routeMessage && <p role="status" className="mt-2 text-xs font-bold text-emerald-700">{routeMessage}</p>}
 
           <div className="mt-4">
-            <p className="text-xs font-black uppercase text-slate-500">Výpis materiálu (BOM)</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-black uppercase text-slate-500">Výpis materiálu (BOM)</p>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600">
+                <input type="checkbox" checked={includeFasteners} onChange={(e) => setIncludeFasteners(e.target.checked)} className="rounded border-slate-300" />
+                Zahrnout spojovací materiál
+              </label>
+            </div>
             <table className="mt-2 w-full text-sm">
               <thead className="text-left text-xs text-slate-500"><tr><th>Položka</th><th>Specifikace</th><th>Množství</th></tr></thead>
               <tbody>
