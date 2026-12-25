@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
-import { buildPlanUnderlayTexture, convertPlanTo3D } from './plan2dTo3d.js';
+import { buildPlanUnderlayTexture, calibratePlanUnderlay, convertPlanTo3D } from './plan2dTo3d.js';
 
 // Multi-profesní demonstrační prvky (VZT, Voda, Topení, Elektro)
 const INITIAL_MULTI_ELEMENTS = [
@@ -56,6 +56,11 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
   const [projectPlans, setProjectPlans] = useState(db?.plans || []);
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [underlayPlan, setUnderlayPlan] = useState(null);
+  const [planInfo, setPlanInfo] = useState(null);
+  const [calibOpen, setCalibOpen] = useState(false);
+  const [calibPtA, setCalibPtA] = useState(null);
+  const [calibPtB, setCalibPtB] = useState(null);
+  const [calibLengthM, setCalibLengthM] = useState('6');
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertDiscipline, setConvertDiscipline] = useState('VZT');
   const [convertScale, setConvertScale] = useState('100');
@@ -159,6 +164,9 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
         elevationM: Number(convertElevation) || 2.8
       });
       if (res.underlay) setUnderlayPlan(res.underlay);
+      if (res.planInfo) setPlanInfo(res.planInfo);
+      setCalibPtA(null);
+      setCalibPtB(null);
       const shouldReplace = forceReplace !== null ? forceReplace : replaceDemoOnConvert;
       const incoming = [
         ...(res.elements || []),
@@ -209,6 +217,52 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     () => [...projectCollisions, ...structureCollisions],
     [projectCollisions, structureCollisions]
   );
+
+  function handleCalibrationClick(event) {
+    if (!underlayPlan?.pixelWidth || !underlayPlan?.pixelHeight) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const pt = {
+      x: ((event.clientX - rect.left) / rect.width) * underlayPlan.pixelWidth,
+      y: ((event.clientY - rect.top) / rect.height) * underlayPlan.pixelHeight,
+    };
+    if (!calibPtA || (calibPtA && calibPtB)) {
+      setCalibPtA(pt);
+      setCalibPtB(null);
+    } else {
+      setCalibPtB(pt);
+    }
+  }
+
+  function handleApplyCalibration() {
+    try {
+      const result = calibratePlanUnderlay(underlayPlan, {
+        ptA: calibPtA,
+        ptB: calibPtB,
+        realLengthM: Number(calibLengthM),
+        planInfo,
+      });
+      setUnderlayPlan(result.underlay);
+      setPlanInfo(result.planInfo);
+      if (Number.isFinite(result.scaleFactor) && result.scaleFactor > 0 && Math.abs(result.scaleFactor - 1) > 0.001) {
+        setElements((prev) => prev.map((el) => {
+          if (!String(el.guid || '').startsWith('2D3D-')) return el;
+          return {
+            ...el,
+            x: Number.isFinite(Number(el.x)) ? Number((Number(el.x) * result.scaleFactor).toFixed(3)) : el.x,
+            z: Number.isFinite(Number(el.z)) ? Number((Number(el.z) * result.scaleFactor).toFixed(3)) : el.z,
+            lengthMm: el.discipline === 'STRUKTURA'
+              ? el.lengthMm
+              : (Number.isFinite(Number(el.lengthMm)) ? Math.max(100, Math.round(Number(el.lengthMm) * result.scaleFactor)) : el.lengthMm),
+          };
+        }));
+      }
+      setCalibOpen(false);
+      setMsg(`Měřítko podkladu kalibrováno: ${result.calibratedPxPerM} px/m (nový rozměr ${result.underlay.widthM}×${result.underlay.depthM} m).`);
+    } catch (err) {
+      setMsg(`Kalibrace měřítka: ${err?.message || err}`);
+    }
+  }
 
   async function handleCheckStructureCollisions() {
     const structureEls = elements.filter((el) => String(el.discipline || '').toUpperCase() === 'STRUKTURA');
@@ -493,13 +547,100 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
           </button>
         </div>
 
-        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between">
+        <div className="bg-slate-900/60 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-1.5">
           <span className="text-xs text-slate-400 font-medium">Výkresy & Plány</span>
-          <div className="text-[11px] text-slate-300 font-medium mt-1 truncate">
-            {plans.length > 0 ? `${plans.length} výkresů k dispozici` : 'Podkladový plán aktivní'}
+          <div className="text-[11px] text-slate-300 font-medium truncate">
+            {planInfo?.calibratedPxPerM
+              ? `Kalibrováno: ${planInfo.calibratedPxPerM} px/m`
+              : (plans.length > 0 ? `${plans.length} výkresů k dispozici` : 'Podkladový plán aktivní')}
           </div>
+          {underlayPlan?.dataUrl && (
+            <button
+              type="button"
+              onClick={() => setCalibOpen((v) => !v)}
+              className="text-xs px-2.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-semibold transition-all text-left"
+            >
+              {calibOpen ? 'Zavřít kalibraci A–B' : 'Kalibrovat měřítko A–B'}
+            </button>
+          )}
         </div>
       </div>
+
+      {calibOpen && underlayPlan?.dataUrl && (
+        <div className="bg-slate-900/80 p-4 rounded-2xl border border-sky-500/40 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white">Dvoubodová kalibrace měřítka podkladu (A–B)</h3>
+              <p className="text-xs text-slate-400">
+                Klikněte dva body na výkresu a zadejte jejich reálnou vzdálenost v metrech. Aktuální podklad: {underlayPlan.widthM}×{underlayPlan.depthM} m.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-xs text-slate-300">
+                <span>Reálná délka A–B (m):</span>
+                <input
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={calibLengthM}
+                  onChange={(e) => setCalibLengthM(e.target.value)}
+                  className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-mono text-white"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={!calibPtA || !calibPtB}
+                onClick={handleApplyCalibration}
+                className="rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 px-3 py-1.5 text-xs font-bold text-white"
+              >
+                Potvrdit měřítko
+              </button>
+              <button
+                type="button"
+                onClick={() => { setCalibPtA(null); setCalibPtB(null); }}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300"
+              >
+                Reset bodů
+              </button>
+            </div>
+          </div>
+
+          <div className="relative inline-block max-w-full overflow-auto rounded-xl border border-slate-700 bg-slate-950">
+            <img
+              src={underlayPlan.dataUrl}
+              alt="Podklad výkresu pro kalibraci měřítka"
+              onClick={handleCalibrationClick}
+              className="block max-h-[360px] w-auto cursor-crosshair select-none"
+            />
+            <svg
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              viewBox={`0 0 ${underlayPlan.pixelWidth || 1000} ${underlayPlan.pixelHeight || 700}`}
+              preserveAspectRatio="none"
+            >
+              {calibPtA && calibPtB && (
+                <line
+                  x1={calibPtA.x}
+                  y1={calibPtA.y}
+                  x2={calibPtB.x}
+                  y2={calibPtB.y}
+                  stroke="#fb7185"
+                  strokeWidth="4"
+                  strokeDasharray="10 8"
+                />
+              )}
+              {calibPtA && <circle cx={calibPtA.x} cy={calibPtA.y} r="10" fill="#fb7185" />}
+              {calibPtB && <circle cx={calibPtB.x} cy={calibPtB.y} r="10" fill="#38bdf8" />}
+            </svg>
+          </div>
+          <p className="text-xs font-mono text-slate-400">
+            {!calibPtA
+              ? 'Krok 1: klikněte bod A na výkresu.'
+              : !calibPtB
+                ? `Bod A nastaven (${Math.round(calibPtA.x)}, ${Math.round(calibPtA.y)} px) — klikněte bod B.`
+                : `Úsek A–B = ${Math.round(Math.hypot(calibPtB.x - calibPtA.x, calibPtB.y - calibPtA.y))} px → zadejte reálnou délku a potvrďte.`}
+          </p>
+        </div>
+      )}
 
       {/* 3D INTERAKTIVNÍ VIEWER */}
       <Ifc3DViewer

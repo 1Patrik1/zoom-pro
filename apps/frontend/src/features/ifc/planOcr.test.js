@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyAnnotationText } from './planAnnotations.js';
-import { mapOcrLinesToPlanHits, convertPlanMarkersTo3DElements } from './plan2dTo3d.js';
+import { mapOcrLinesToPlanHits, convertPlanMarkersTo3DElements, calibratePlanUnderlay } from './plan2dTo3d.js';
 
 describe('OCR pipeline — klasifikace a mapování anotací rasterových výkresů', () => {
   it('klasifikuje texty anotací stejně jako vektorová cesta (DXF i OCR sdílí logiku)', () => {
@@ -67,5 +67,23 @@ describe('OCR pipeline — klasifikace a mapování anotací rasterových výkre
     expect(elems[0].widthMm).toBe(500);
     expect(elems[0].heightMm).toBe(300);
     expect(elems[0].y).toBe(2.5);
+  });
+
+  it('kalibruje měřítko podkladu podle úseku A–B a uloží calibratedPxPerM do planInfo', () => {
+    const underlay = { pixelWidth: 1600, pixelHeight: 1000, widthM: 18, depthM: 11.25 };
+    const out = calibratePlanUnderlay(underlay, {
+      ptA: { x: 200, y: 500 },
+      ptB: { x: 800, y: 500 }, // 600 px = 6 m => 100 px/m => 16×10 m
+      realLengthM: 6,
+      planInfo: { ocrApplied: true },
+    });
+    expect(out.calibratedPxPerM).toBe(100);
+    expect(out.underlay.widthM).toBe(16);
+    expect(out.underlay.depthM).toBe(10);
+    expect(out.underlay.calibratedPxPerM).toBe(100);
+    expect(out.planInfo.calibratedPxPerM).toBe(100);
+    expect(out.planInfo.ocrApplied).toBe(true);
+    expect(() => calibratePlanUnderlay(underlay, { ptA: { x: 10, y: 10 }, ptB: { x: 10, y: 10 }, realLengthM: 5 })).toThrow();
+    expect(() => calibratePlanUnderlay(underlay, { ptA: { x: 0, y: 0 }, ptB: { x: 100, y: 0 }, realLengthM: 0 })).toThrow();
   });
 });

@@ -526,6 +526,51 @@ export async function buildPlanUnderlayTexture(plan, { scaleDenom = 100 } = {}) 
   return null;
 }
 
+/**
+ * Dvoubodová kalibrace měřítka podkladu (PDF/IMAGE) podle reálné délky úseku A–B v metrech.
+ * Přepočítá widthM/depthM podkladu a uloží calibratedPxPerM do planInfo i podkladu.
+ */
+export function calibratePlanUnderlay(underlay, { ptA, ptB, realLengthM, planInfo = null } = {}) {
+  const pxW = Number(underlay?.pixelWidth);
+  const pxH = Number(underlay?.pixelHeight);
+  if (!(pxW > 0) || !(pxH > 0)) {
+    throw new Error('Podklad neobsahuje platné rozměry obrazu pro kalibraci.');
+  }
+  const lenM = Number(realLengthM);
+  if (!Number.isFinite(lenM) || lenM <= 0 || lenM > 5000) {
+    throw new Error('Zadejte platnou reálnou délku úseku A–B v metrech (0 < L ≤ 5000).');
+  }
+  if (!ptA || !ptB || ![ptA.x, ptA.y, ptB.x, ptB.y].every(Number.isFinite)) {
+    throw new Error('Vyberte dva body A a B přímo na výkresu.');
+  }
+  const pxDist = Math.hypot(ptB.x - ptA.x, ptB.y - ptA.y);
+  if (!(pxDist > 0)) {
+    throw new Error('Body A a B nesmí být totožné.');
+  }
+  const rawPxPerM = pxDist / lenM;
+  const calibratedPxPerM = Number(rawPxPerM.toFixed(2));
+  const widthM = Number((pxW / rawPxPerM).toFixed(2));
+  const depthM = Number((pxH / rawPxPerM).toFixed(2));
+  const scaleFactor = Number(underlay.widthM) > 0 ? widthM / Number(underlay.widthM) : 1;
+
+  return {
+    calibratedPxPerM,
+    scaleFactor,
+    underlay: {
+      ...underlay,
+      widthM,
+      depthM,
+      calibratedPxPerM,
+    },
+    planInfo: {
+      ...(planInfo || {}),
+      calibratedPxPerM,
+      widthM,
+      depthM,
+    },
+  };
+}
+
 /** Kompletní převod 2D výkresu (DXF / PDF / IMAGE) do 3D BIM scény */
 export async function convertPlanTo3D(plan, markers = [], options = {}) {
   if (!plan) throw new Error('Vyberte výkres pro převod.');
