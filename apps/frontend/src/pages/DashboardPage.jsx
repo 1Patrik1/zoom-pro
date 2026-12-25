@@ -359,7 +359,10 @@ export function DashboardPage({ db, onNavigateTab = () => {} }) {
               Prostorové kolize a GPS alerty ({projectCollisions.length})
             </h2>
             <button
-              onClick={() => onNavigateTab('kolize')}
+              onClick={() => {
+                try { sessionStorage.setItem('zoompro:scenes3d:selected', 'kolize'); } catch { /* ignore */ }
+                onNavigateTab('scenes-3d');
+              }}
               className="text-xs text-sky-400 hover:text-sky-300 font-bold"
             >
               Zobrazit vše

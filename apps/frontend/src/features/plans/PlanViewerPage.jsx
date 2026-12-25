@@ -116,8 +116,9 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
         projectId: selectedPlan.projectId,
         autoConvert
       }));
+      sessionStorage.setItem('zoompro:scenes3d:selected', 'bim');
     } catch { /* ignore storage quota */ }
-    onNavigateTab('ifc-bim');
+    onNavigateTab('scenes-3d');
   }
 
   async function handleCanvasClick({ positionX, positionY, pageNumber: markerPage }) {
