@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { classifyAnnotationText } from './planAnnotations.js';
-import { mapOcrLinesToPlanHits, convertPlanMarkersTo3DElements, calibratePlanUnderlay } from './plan2dTo3d.js';
+import { OCR_MIN_CONFIDENCE, extractAnnotationsViaOcr, mapOcrLinesToPlanHits, convertPlanMarkersTo3DElements, calibratePlanUnderlay } from './plan2dTo3d.js';
 
 describe('OCR pipeline — klasifikace a mapování anotací rasterových výkresů', () => {
   it('klasifikuje texty anotací stejně jako vektorová cesta (DXF i OCR sdílí logiku)', () => {
@@ -85,5 +85,34 @@ describe('OCR pipeline — klasifikace a mapování anotací rasterových výkre
     expect(out.planInfo.ocrApplied).toBe(true);
     expect(() => calibratePlanUnderlay(underlay, { ptA: { x: 10, y: 10 }, ptB: { x: 10, y: 10 }, realLengthM: 5 })).toThrow();
     expect(() => calibratePlanUnderlay(underlay, { ptA: { x: 0, y: 0 }, ptB: { x: 100, y: 0 }, realLengthM: 0 })).toThrow();
+  });
+
+  it('používá konstantu OCR_MIN_CONFIDENCE a podporuje volbu ces s fallbackem na eng', async () => {
+    expect(OCR_MIN_CONFIDENCE).toBe(40);
+    const recognize = vi.fn().mockResolvedValue({
+      data: {
+        words: [
+          { text: 'SLoup', confidence: OCR_MIN_CONFIDENCE + 10, bbox: { x0: 10, y0: 10, x1: 60, y1: 30 } },
+          { text: 'šum', confidence: OCR_MIN_CONFIDENCE - 5, bbox: { x0: 80, y0: 10, x1: 110, y1: 30 } },
+        ],
+      },
+    });
+    const terminate = vi.fn().mockResolvedValue(undefined);
+    const createWorker = vi.fn()
+      .mockRejectedValueOnce(new Error('ces traineddata offline'))
+      .mockResolvedValueOnce({ recognize, terminate });
+
+    const prevTesseract = window.Tesseract;
+    window.Tesseract = { createWorker };
+    try {
+      const res = await extractAnnotationsViaOcr('data:image/png;base64,AA==', { includeCzech: true });
+      expect(createWorker).toHaveBeenNthCalledWith(1, 'eng+ces', 1, expect.any(Object));
+      expect(createWorker).toHaveBeenNthCalledWith(2, 'eng', 1, expect.any(Object));
+      expect(res.wordCount).toBe(1);
+      expect(res.lines[0].text).toBe('SLoup');
+      expect(terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      window.Tesseract = prevTesseract;
+    }
   });
 });

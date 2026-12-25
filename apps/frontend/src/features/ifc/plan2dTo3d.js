@@ -15,6 +15,7 @@ const DEFAULT_STRUCTURE_HEIGHT_M = 3.0;
 // OCR pro rasterové výkresy (PDF/IMAGE) — tesseract.js se načítá z CDN až při
 // prvním použití, aby nezatěžoval hlavní bundle ani build (žádná npm závislost).
 const TESSERACT_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+export const OCR_MIN_CONFIDENCE = 40;
 
 function calcMetrics(shape, widthMm, heightMm, diameterMm, lengthMm, densityKgM2) {
   const lenM = Math.max(0.1, lengthMm / 1000);
@@ -202,11 +203,22 @@ function loadTesseract() {
  * Seskupí rozpoznaná slova do řádků dle svislé blízkosti a vrátí je s pozicemi
  * v pixelech zdrojového obrazu: { lines: [{text, px, py}], wordCount }.
  */
-export async function extractAnnotationsViaOcr(imageSource, { onProgress, minConfidence = 40 } = {}) {
+export async function extractAnnotationsViaOcr(
+  imageSource,
+  { onProgress, minConfidence = OCR_MIN_CONFIDENCE, lang = 'eng', includeCzech = false } = {}
+) {
   const Tesseract = await loadTesseract();
-  const worker = await Tesseract.createWorker('eng', 1, {
+  const workerOpts = {
     logger: (m) => { if (m?.status === 'recognizing text' && onProgress) onProgress(Number(m.progress) || 0); },
-  });
+  };
+  const requestedLang = includeCzech ? 'eng+ces' : (lang || 'eng');
+  let worker;
+  try {
+    worker = await Tesseract.createWorker(requestedLang, 1, workerOpts);
+  } catch (err) {
+    if (requestedLang === 'eng') throw err;
+    worker = await Tesseract.createWorker('eng', 1, workerOpts);
+  }
   try {
     const { data } = await worker.recognize(imageSource);
     const words = (data.words || []).filter((w) => (w.confidence ?? 0) > minConfidence && String(w.text || '').trim());
@@ -617,7 +629,12 @@ export async function convertPlanTo3D(plan, markers = [], options = {}) {
     if (options.useOcr !== false) {
       try {
         const imageSource = plan.format === 'PDF' ? underlay.dataUrl : plan.fileUrl;
-        const { lines, wordCount } = await extractAnnotationsViaOcr(imageSource, { onProgress: options.onOcrProgress });
+        const { lines, wordCount } = await extractAnnotationsViaOcr(imageSource, {
+          onProgress: options.onOcrProgress,
+          minConfidence: options.ocrMinConfidence ?? OCR_MIN_CONFIDENCE,
+          lang: options.ocrLang || 'eng',
+          includeCzech: Boolean(options.includeCzechOcr),
+        });
         ocr = mapOcrLinesToPlanHits(lines, {
           widthM: underlay.widthM, depthM: underlay.depthM,
           imgW: underlay.pixelWidth, imgH: underlay.pixelHeight,
