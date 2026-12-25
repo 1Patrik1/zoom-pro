@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import * as THREE from 'three';
+
+function disposeObject3D(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    obj.geometry?.dispose?.();
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        m?.map?.dispose?.();
+        m?.dispose?.();
+      }
+    }
+  });
+}
 import {
   Box,
   Layers,
@@ -298,7 +312,10 @@ export function Ifc3DViewer({
       container.removeEventListener('wheel', onWheel);
       container.removeEventListener('click', onClick);
       window.removeEventListener('resize', handleResize);
+      disposeObject3D(scene);
       renderer.dispose();
+      try { renderer.forceContextLoss?.(); } catch { /* ignore */ }
+      renderer.domElement?.remove?.();
     };
   }, [height, autoRotate]);
 
@@ -309,8 +326,7 @@ export function Ifc3DViewer({
 
     while (group.children.length > 0) {
       const obj = group.children[0];
-      obj.geometry.dispose();
-      obj.material.dispose();
+      disposeObject3D(obj);
       group.remove(obj);
     }
     meshMapRef.current.clear();
@@ -402,8 +418,7 @@ export function Ifc3DViewer({
 
     while (colGroup.children.length > 0) {
       const obj = colGroup.children[0];
-      obj.geometry.dispose();
-      obj.material.dispose();
+      disposeObject3D(obj);
       colGroup.remove(obj);
     }
 
