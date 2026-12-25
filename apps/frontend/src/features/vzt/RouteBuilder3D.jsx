@@ -147,7 +147,7 @@ export function RouteBuilder3D({ storageKey = 'zoompro:vzt:routes' }) {
       unmountControls?.();
       rig?.dispose();
       releaseScene?.();
-      if (renderer) { try { renderer.dispose(); renderer.domElement.remove(); } catch {} }
+      if (renderer) { try { renderer.dispose(); renderer.forceContextLoss?.(); renderer.domElement.remove(); } catch {} }
     };
   }, []);
 

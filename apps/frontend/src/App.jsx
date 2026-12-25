@@ -25,7 +25,6 @@ import { LicensingPage } from './features/licensing/LicensingPage.jsx';
 import { PlatformAdminPage } from './features/licensing/PlatformAdminPage.jsx';
 import { AutoDetectPage } from './features/autodetect/AutoDetectPage.jsx';
 import { DistributionPage } from './features/distribution/DistributionPage.jsx';
-import { IfcPage } from './features/ifc/IfcPage.jsx';
 import { Scenes3DPage } from './features/scenes3d/Scenes3DPage.jsx';
 import { api } from './api/client.js';
 import { useAuth } from './hooks/useAuth.js';

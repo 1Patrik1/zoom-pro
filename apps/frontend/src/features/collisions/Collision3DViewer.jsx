@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+
+function disposeObject3D(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    obj.geometry?.dispose?.();
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        m?.map?.dispose?.();
+        m?.dispose?.();
+      }
+    }
+  });
+}
 import {
   Layers,
   RotateCcw,
@@ -221,7 +235,10 @@ export function Collision3DViewer({
     return () => {
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animId);
+      disposeObject3D(scene);
       renderer.dispose();
+      try { renderer.forceContextLoss?.(); } catch { /* ignore */ }
+      renderer.domElement?.remove?.();
     };
   }, []);
 
@@ -241,7 +258,11 @@ export function Collision3DViewer({
     }
     const mg = markersGroupRef.current;
     if (!mg) return;
-    while (mg.children.length > 0) mg.remove(mg.children[0]);
+    while (mg.children.length > 0) {
+      const obj = mg.children[0];
+      disposeObject3D(obj);
+      mg.remove(obj);
+    }
     allCollisions.forEach((col, idx) => {
       if (col.id === selectedCollision?.id) return;
       const c = resolveCoords(col, idx);
