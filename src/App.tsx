@@ -18,6 +18,7 @@ import { SaasLicensingView } from './components/SaasLicensingView';
 import { DistributionView } from './components/DistributionView';
 import { AiAssistantView } from './components/AiAssistantView';
 import { CollisionsQrView } from './components/CollisionsQrView';
+import { Scenes3DView } from './components/Scenes3DView';
 import { MonterInvoicesView } from './components/MonterInvoicesView';
 import { ReportsView } from './components/ReportsView';
 import { PrintView } from './components/PrintView';
@@ -1104,12 +1105,13 @@ export const App: React.FC = () => {
               />
             )}
 
-            {activeTab === 'kolize' && (
-              <CollisionsQrView
+            {(activeTab === 'scenes-3d' || activeTab === 'kolize') && (
+              <Scenes3DView
                 collisions={collisions}
                 qrLabels={qrLabels}
                 projects={projects}
                 currentUser={currentUser}
+                initialScene={activeTab === 'kolize' ? 'kolize' : 'vzt'}
                 onAddCollision={col => setCollisions(prev => [{ ...col, id: `col-${Date.now()}`, createdAt: new Date().toISOString() }, ...prev])}
                 onUpdateCollisionStatus={(id, status) => setCollisions(prev => prev.map(c => c.id === id ? { ...c, status } : c))}
                 onPrintQrLabel={id => setQrLabels(prev => prev.map(l => l.id === id ? { ...l, isPrinted: true } : l))}

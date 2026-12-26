@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build --logLevel warn",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run"
   },

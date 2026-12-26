@@ -23,6 +23,7 @@ import {
   CloudOff,
   CloudLightning,
   RefreshCw,
+  Box,
 } from 'lucide-react';
 import { SyncQueueService } from '../services/syncQueueService';
 
@@ -31,6 +32,7 @@ export type NavTab =
   | 'dochazka'
   | 'projekty'
   | 'kalkulacka'
+  | 'scenes-3d'
   | 'denik'
   | 'faktury'
   | 'monteri'
@@ -64,7 +66,8 @@ const navItems: {
   { id: 'prehled', label: 'Přehled & Analytics', icon: LayoutDashboard },
   { id: 'dochazka', label: 'Docházka (GPS)', icon: Clock },
   { id: 'projekty', label: 'Stavby & Fotochat', icon: Building2 },
-  { id: 'kalkulacka', label: '3D TZB Kalkulátor', badge: 'VZT/Voda/ÚT', icon: Layers },
+  { id: 'kalkulacka', label: 'TZB Kalkulátor', badge: 'VZT/Voda/ÚT', icon: Layers },
+  { id: 'scenes-3d', label: '3D Scény (VZT/BIM)', badge: '3D', icon: Box },
   { id: 'denik', label: 'Stavební deník', icon: FileText },
   { id: 'faktury', label: 'Faktury & QR', icon: CreditCard },
   { id: 'monteri', label: 'Faktury pro montéry', badge: 'SPAYD QR', icon: Receipt },
