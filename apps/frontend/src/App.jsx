@@ -11,6 +11,7 @@ import { DailyLogPage } from './features/daily-log/DailyLogPage.jsx';
 import { VztCalculatorPage } from './features/vzt/VztCalculatorPage.jsx';
 import { InvoicesPage } from './features/invoices/InvoicesPage.jsx';
 import { InventoryPage } from './features/inventory/InventoryPage.jsx';
+import ZoomProModules from './components/ZoomProModules.jsx';
 import { TeamPage } from './features/team/TeamPage.jsx';
 import { SettingsPage } from './features/settings/SettingsPage.jsx';
 import { DocumentsPage } from './features/documents/DocumentsPage.jsx';
@@ -127,6 +128,8 @@ export default function App() {
         return <InvoicesPage user={auth.user} db={db} token={auth.token} onCreate={actions.invoiceCreate} onAutoCreate={actions.invoiceAutoCreate} onPay={actions.invoicePay} />;
       case 'sklad':
         return <InventoryPage db={db} token={auth.token} onCreateItem={actions.inventoryItemCreate} onCreateMovement={actions.inventoryMovementCreate} />;
+      case 'naradi-doklady':
+        return <ZoomProModules token={auth.token} />;
       case 'asistent':
         return <AssistantPage db={db} token={auth.token} />;
       case 'projekt-asistent':

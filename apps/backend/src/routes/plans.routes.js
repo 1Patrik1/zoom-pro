@@ -80,4 +80,37 @@ router.delete(
   asyncHandler(async (req, res) => res.json(await plansService.deleteMarker(req.user.companyId, req.params.markerId)))
 );
 
+
+router.get(
+  '/:id/zones',
+  auth,
+  requireCapability('plans.read'),
+  validateRequest({ params: validators.planIdParam }),
+  asyncHandler(async (req, res) => res.json(await plansService.listZones(req.user.companyId, req.params.id)))
+);
+
+router.post(
+  '/:id/zones',
+  auth,
+  requireCapability('plans.annotate'),
+  validateRequest({ params: validators.planIdParam, body: validators.planZoneCreate }),
+  asyncHandler(async (req, res) => res.status(201).json(await plansService.createZone(req.user.companyId, req.user.id, req.params.id, req.body)))
+);
+
+router.patch(
+  '/zones/:zoneId',
+  auth,
+  requireCapability('plans.annotate'),
+  validateRequest({ params: validators.zoneIdParam, body: validators.planZoneUpdate }),
+  asyncHandler(async (req, res) => res.json(await plansService.updateZone(req.user.companyId, req.params.zoneId, req.body)))
+);
+
+router.delete(
+  '/zones/:zoneId',
+  auth,
+  requireCapability('plans.annotate'),
+  validateRequest({ params: validators.zoneIdParam }),
+  asyncHandler(async (req, res) => res.json(await plansService.deleteZone(req.user.companyId, req.params.zoneId)))
+);
+
 export default router;

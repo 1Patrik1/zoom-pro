@@ -510,5 +510,160 @@ export const validators = {
       requiredString(body.text, 'text', 1),
       typeof body.text === 'string' && body.text.trim().length > 2000 ? 'text je moc dlouhý' : null
     ]);
+  },
+  zoneIdParam(params) {
+    return collect([requiredUuidish(params.zoneId, 'zoneId')]);
+  },
+  planZoneCreate(body) {
+    const SYSTEMS = ['PRIVOD', 'ODVOD', 'VYFUK', 'CERSTVY', 'CIRKULACE', 'JINE'];
+    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER'];
+    const SHAPES = ['RECTANGULAR', 'ROUND', 'OVAL'];
+    const REFS = ['UK', 'OSA', 'OK'];
+    const unitCoord = (v, name) => requiredNumber(v, name) || (Number(v) < 0 || Number(v) > 1 ? `${name} musí být mezi 0 a 1` : null);
+    const optNumRange = (v, name, min, max) => {
+      if (v === undefined || v === null || v === '') return null;
+      const err = optionalNumber(v, name);
+      if (err) return err;
+      const n = Number(v);
+      return n < min || n > max ? `${name} musí být mezi ${min} a ${max}` : null;
+    };
+    return collect([
+      unitCoord(body.x1, 'x1'),
+      unitCoord(body.y1, 'y1'),
+      unitCoord(body.x2, 'x2'),
+      unitCoord(body.y2, 'y2'),
+      optNumRange(body.pageNumber, 'pageNumber', 1, 500),
+      requiredString(body.code, 'code', 1),
+      typeof body.code === 'string' && body.code.trim().length > 40 ? 'code je moc dlouhý' : null,
+      requiredString(body.label, 'label', 1),
+      typeof body.label === 'string' && body.label.trim().length > 200 ? 'label je moc dlouhý' : null,
+      optionalEnum(body.discipline, 'discipline', PLAN_DISCIPLINES),
+      optionalEnum(body.systemType, 'systemType', SYSTEMS),
+      optionalEnum(body.ductType, 'ductType', DUCT_TYPES),
+      optionalEnum(body.shape, 'shape', SHAPES),
+      optNumRange(body.widthMm, 'widthMm', 50, 5000),
+      optNumRange(body.heightMm, 'heightMm', 50, 5000),
+      optNumRange(body.diameterMm, 'diameterMm', 50, 5000),
+      optNumRange(body.lengthMm, 'lengthMm', 50, 100000),
+      optNumRange(body.insulationMm, 'insulationMm', 0, 300),
+      optNumRange(body.directionDeg, 'directionDeg', -360, 360),
+      optNumRange(body.mountHeightMm, 'mountHeightMm', -5000, 50000),
+      optionalEnum(body.heightRef, 'heightRef', REFS),
+      optNumRange(body.ceilingHeightMm, 'ceilingHeightMm', 1000, 50000),
+      optNumRange(body.distWallLeftMm, 'distWallLeftMm', 0, 100000),
+      optNumRange(body.distWallRightMm, 'distWallRightMm', 0, 100000),
+      optNumRange(body.distWallBackMm, 'distWallBackMm', 0, 100000),
+      optNumRange(body.distWallFrontMm, 'distWallFrontMm', 0, 100000),
+      body.note !== undefined && body.note !== null && typeof body.note !== 'string' ? 'note musí být text' : null,
+      typeof body.note === 'string' && body.note.length > 2000 ? 'note je moc dlouhý' : null
+    ]);
+  },
+  planZoneUpdate(body) {
+    const SYSTEMS = ['PRIVOD', 'ODVOD', 'VYFUK', 'CERSTVY', 'CIRKULACE', 'JINE'];
+    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER'];
+    const SHAPES = ['RECTANGULAR', 'ROUND', 'OVAL'];
+    const REFS = ['UK', 'OSA', 'OK'];
+    const optNumRange = (v, name, min, max) => {
+      if (v === undefined || v === null || v === '') return null;
+      const err = optionalNumber(v, name);
+      if (err) return err;
+      const n = Number(v);
+      return n < min || n > max ? `${name} musí být mezi ${min} a ${max}` : null;
+    };
+    return collect([
+      optNumRange(body.x1, 'x1', 0, 1),
+      optNumRange(body.y1, 'y1', 0, 1),
+      optNumRange(body.x2, 'x2', 0, 1),
+      optNumRange(body.y2, 'y2', 0, 1),
+      optNumRange(body.pageNumber, 'pageNumber', 1, 500),
+      body.code !== undefined ? requiredString(body.code, 'code', 1) : null,
+      body.label !== undefined ? requiredString(body.label, 'label', 1) : null,
+      optionalEnum(body.discipline, 'discipline', PLAN_DISCIPLINES),
+      optionalEnum(body.systemType, 'systemType', SYSTEMS),
+      optionalEnum(body.ductType, 'ductType', DUCT_TYPES),
+      optionalEnum(body.shape, 'shape', SHAPES),
+      optNumRange(body.widthMm, 'widthMm', 50, 5000),
+      optNumRange(body.heightMm, 'heightMm', 50, 5000),
+      optNumRange(body.diameterMm, 'diameterMm', 50, 5000),
+      optNumRange(body.lengthMm, 'lengthMm', 50, 100000),
+      optNumRange(body.insulationMm, 'insulationMm', 0, 300),
+      optNumRange(body.directionDeg, 'directionDeg', -360, 360),
+      optNumRange(body.mountHeightMm, 'mountHeightMm', -5000, 50000),
+      optionalEnum(body.heightRef, 'heightRef', REFS),
+      optNumRange(body.ceilingHeightMm, 'ceilingHeightMm', 1000, 50000),
+      optNumRange(body.distWallLeftMm, 'distWallLeftMm', 0, 100000),
+      optNumRange(body.distWallRightMm, 'distWallRightMm', 0, 100000),
+      optNumRange(body.distWallBackMm, 'distWallBackMm', 0, 100000),
+      optNumRange(body.distWallFrontMm, 'distWallFrontMm', 0, 100000),
+      body.note !== undefined && body.note !== null && typeof body.note !== 'string' ? 'note musí být text' : null
+    ]);
+  },
+  toolIdParam(params) {
+    return collect([requiredUuidish(params.id, 'id')]);
+  },
+  toolCreate(body) {
+    const STATUSES = ['OK', 'SERVIS', 'ZAVADA', 'SKLAD'];
+    const optDate = (v, name) => (v === undefined || v === null || v === '' ? null : (Number.isNaN(Date.parse(String(v))) ? `${name} není platné datum` : null));
+    return collect([
+      requiredString(body.name, 'name', 1),
+      typeof body.name === 'string' && body.name.trim().length > 200 ? 'name je moc dlouhý' : null,
+      requiredString(body.serialNumber, 'serialNumber', 1),
+      typeof body.serialNumber === 'string' && body.serialNumber.trim().length > 120 ? 'serialNumber je moc dlouhý' : null,
+      body.category !== undefined && typeof body.category !== 'string' ? 'category musí být text' : null,
+      optionalEnum(body.status, 'status', STATUSES),
+      body.assignedUser !== undefined && body.assignedUser !== null && typeof body.assignedUser !== 'string' ? 'assignedUser musí být text' : null,
+      body.currentProject !== undefined && body.currentProject !== null && typeof body.currentProject !== 'string' ? 'currentProject musí být text' : null,
+      optDate(body.nextInspection, 'nextInspection')
+    ]);
+  },
+  toolAssign(body) {
+    return collect([
+      body.assignedUser !== undefined && body.assignedUser !== null && typeof body.assignedUser !== 'string' ? 'assignedUser musí být text' : null,
+      requiredString(body.currentProject, 'currentProject', 1),
+      typeof body.currentProject === 'string' && body.currentProject.trim().length > 200 ? 'currentProject je moc dlouhý' : null
+    ]);
+  },
+  toolSyncUserProject(body) {
+    const hasUser = (typeof body.assignedUser === 'string' && body.assignedUser.trim().length > 0)
+      || (typeof body.assignedUserId === 'string' && body.assignedUserId.trim().length > 0);
+    return collect([
+      hasUser ? null : 'assignedUser nebo assignedUserId je povinný',
+      requiredString(body.newProject, 'newProject', 1),
+      typeof body.newProject === 'string' && body.newProject.trim().length > 200 ? 'newProject je moc dlouhý' : null
+    ]);
+  },
+  toolInspectionCreate(body) {
+    const CONDITIONS = ['OK', 'SERVIS', 'ZAVADA'];
+    const optDate = (v, name) => (v === undefined || v === null || v === '' ? null : (Number.isNaN(Date.parse(String(v))) ? `${name} není platné datum` : null));
+    const maxDataUrl = (v, name, maxLen) => (v !== undefined && v !== null && (typeof v !== 'string' || v.length > maxLen) ? `${name} je neplatný nebo příliš velký` : null);
+    return collect([
+      requiredString(body.inspectorName, 'inspectorName', 1),
+      requiredString(body.location, 'location', 1),
+      optionalEnum(body.condition, 'condition', CONDITIONS),
+      body.notes !== undefined && body.notes !== null && typeof body.notes !== 'string' ? 'notes musí být text' : null,
+      typeof body.notes === 'string' && body.notes.length > 2000 ? 'notes je moc dlouhý' : null,
+      maxDataUrl(body.signatureData, 'signatureData', 500_000),
+      maxDataUrl(body.photoUrl, 'photoUrl', 4_500_000),
+      optDate(body.nextInspection, 'nextInspection')
+    ]);
+  },
+  complianceDocIdParam(params) {
+    return collect([requiredUuidish(params.id, 'id')]);
+  },
+  complianceDocCreate(body) {
+    const CATEGORIES = ['OSOBNI', 'FIREMNI', 'BEZPECNOST'];
+    const optDate = (v, name) => (v === undefined || v === null || v === '' ? null : (Number.isNaN(Date.parse(String(v))) ? `${name} není platné datum` : null));
+    return collect([
+      requiredString(body.title, 'title', 1),
+      typeof body.title === 'string' && body.title.trim().length > 200 ? 'title je moc dlouhý' : null,
+      optionalEnum(body.category, 'category', CATEGORIES),
+      requiredString(body.ownerName, 'ownerName', 1),
+      typeof body.ownerName === 'string' && body.ownerName.trim().length > 200 ? 'ownerName je moc dlouhý' : null,
+      body.documentNo !== undefined && body.documentNo !== null && typeof body.documentNo !== 'string' ? 'documentNo musí být text' : null,
+      optDate(body.issuedAt, 'issuedAt'),
+      !body.expiresAt || Number.isNaN(Date.parse(String(body.expiresAt))) ? 'expiresAt musí být platné datum' : null,
+      body.fileUrl !== undefined && body.fileUrl !== null && (typeof body.fileUrl !== 'string' || body.fileUrl.length > 4_500_000) ? 'fileUrl je neplatný nebo příliš velký' : null,
+      body.notes !== undefined && body.notes !== null && typeof body.notes !== 'string' ? 'notes musí být text' : null
+    ]);
   }
 };

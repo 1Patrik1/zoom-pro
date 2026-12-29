@@ -86,5 +86,75 @@ export const plansRepo = {
       'DELETE FROM "ProjectPlanMarker" WHERE "companyId" = $1 AND id = $2 RETURNING id',
       [companyId, markerId]
     );
+  },
+
+  listZones(companyId, planId) {
+    return query(
+      'SELECT * FROM "ProjectPlanZone" WHERE "companyId" = $1 AND "planId" = $2 ORDER BY "createdAt" ASC',
+      [companyId, planId]
+    );
+  },
+
+  createZone(payload) {
+    return query(
+      `INSERT INTO "ProjectPlanZone" (
+         id, "planId", "companyId", "authorId", "pageNumber",
+         x1, y1, x2, y2, code, label, discipline, "systemType", "ductType", shape,
+         "widthMm", "heightMm", "diameterMm", "lengthMm", "insulationMm", "directionDeg",
+         "mountHeightMm", "heightRef", "ceilingHeightMm",
+         "distWallLeftMm", "distWallRightMm", "distWallBackMm", "distWallFrontMm",
+         note, "createdAt", "updatedAt"
+       ) VALUES (
+         gen_random_uuid(), $1, $2, $3, $4,
+         $5, $6, $7, $8, $9, $10, $11::plan_discipline_enum, $12, $13, $14,
+         $15, $16, $17, $18, $19, $20,
+         $21, $22, $23,
+         $24, $25, $26, $27,
+         $28, NOW(), NOW()
+       ) RETURNING *`,
+      [
+        payload.planId, payload.companyId, payload.authorId, payload.pageNumber,
+        payload.x1, payload.y1, payload.x2, payload.y2,
+        payload.code, payload.label, payload.discipline, payload.systemType, payload.ductType, payload.shape,
+        payload.widthMm, payload.heightMm, payload.diameterMm, payload.lengthMm, payload.insulationMm, payload.directionDeg,
+        payload.mountHeightMm, payload.heightRef, payload.ceilingHeightMm,
+        payload.distWallLeftMm, payload.distWallRightMm, payload.distWallBackMm, payload.distWallFrontMm,
+        payload.note
+      ]
+    );
+  },
+
+  updateZone(companyId, zoneId, fields) {
+    const ALLOWED = [
+      'pageNumber', 'x1', 'y1', 'x2', 'y2', 'code', 'label', 'discipline',
+      'systemType', 'ductType', 'shape', 'widthMm', 'heightMm', 'diameterMm',
+      'lengthMm', 'insulationMm', 'directionDeg', 'mountHeightMm', 'heightRef',
+      'ceilingHeightMm', 'distWallLeftMm', 'distWallRightMm', 'distWallBackMm',
+      'distWallFrontMm', 'note'
+    ];
+    const sets = [];
+    const params = [companyId, zoneId];
+    for (const key of ALLOWED) {
+      if (Object.prototype.hasOwnProperty.call(fields, key) && fields[key] !== undefined) {
+        params.push(fields[key]);
+        const cast = key === 'discipline' ? '::plan_discipline_enum' : '';
+        sets.push(`"${key}" = $${params.length}${cast}`);
+      }
+    }
+    if (!sets.length) {
+      return query('SELECT * FROM "ProjectPlanZone" WHERE "companyId" = $1 AND id = $2', [companyId, zoneId]);
+    }
+    sets.push('"updatedAt" = NOW()');
+    return query(
+      `UPDATE "ProjectPlanZone" SET ${sets.join(', ')} WHERE "companyId" = $1 AND id = $2 RETURNING *`,
+      params
+    );
+  },
+
+  deleteZone(companyId, zoneId) {
+    return query(
+      'DELETE FROM "ProjectPlanZone" WHERE "companyId" = $1 AND id = $2 RETURNING id',
+      [companyId, zoneId]
+    );
   }
 };

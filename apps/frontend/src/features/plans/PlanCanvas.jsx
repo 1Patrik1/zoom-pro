@@ -15,7 +15,43 @@ function MarkerPin({ marker }) {
   );
 }
 
-export function PlanCanvas({ plan, markers, pageNumber, onPageCountChange, onCanvasClick }) {
+function ZoneRect({ zone, selected, onSelect }) {
+  const left = Math.min(Number(zone.x1), Number(zone.x2)) * 100;
+  const top = Math.min(Number(zone.y1), Number(zone.y2)) * 100;
+  const width = Math.max(2, Math.abs(Number(zone.x2) - Number(zone.x1)) * 100);
+  const height = Math.max(2, Math.abs(Number(zone.y2) - Number(zone.y1)) * 100);
+  const dim = zone.shape === 'ROUND'
+    ? `Ø${zone.diameterMm || 315}`
+    : `${zone.widthMm || 500}×${zone.heightMm || 300}`;
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={(e) => { e.stopPropagation(); onSelect?.(zone); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onSelect?.(zone); } }}
+      title={`${zone.code} • ${zone.label} (${dim}, ${zone.heightRef || 'UK'} +${zone.mountHeightMm} mm)`}
+      className={`absolute cursor-pointer rounded-md border-2 transition ${selected ? 'border-amber-400 bg-amber-400/25 shadow-lg shadow-amber-500/30 z-20' : 'border-sky-400 bg-sky-500/20 hover:bg-sky-400/30 z-10'}`}
+      style={{ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }}
+    >
+      <span className="absolute -top-5 left-0 whitespace-nowrap rounded bg-slate-950/90 px-1.5 py-0.5 text-[10px] font-black text-sky-300 border border-sky-500/50 shadow">
+        {zone.code} • {dim} • {zone.heightRef || 'UK'} +{zone.mountHeightMm}
+      </span>
+    </div>
+  );
+}
+
+export function PlanCanvas({
+  plan,
+  markers = [],
+  zones = [],
+  selectedZoneId = '',
+  draftPointA = null,
+  onZoneSelect,
+  pageNumber,
+  onPageCountChange,
+  onCanvasClick
+}) {
   const [imgZoom, setImgZoom] = useState(1);
 
   const blobUrl = useMemo(() => {
@@ -37,13 +73,34 @@ export function PlanCanvas({ plan, markers, pageNumber, onPageCountChange, onCan
   function handleClick(event) {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const positionX = (event.clientX - rect.left) / rect.width;
-    const positionY = (event.clientY - rect.top) / rect.height;
+    const positionX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const positionY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
     onCanvasClick?.({ positionX, positionY, pageNumber: pageNumber || 1 });
   }
 
-  const visibleMarkers = (markers || []).filter((marker) => (marker.pageNumber || 1) === (pageNumber || 1));
-  const markerOverlay = visibleMarkers.map((marker) => <MarkerPin key={marker.id} marker={marker} />);
+  const page = pageNumber || 1;
+  const visibleMarkers = (Array.isArray(markers) ? markers : []).filter((m) => (m.pageNumber || 1) === page);
+  const visibleZones = (Array.isArray(zones) ? zones : []).filter((z) => (z.pageNumber || 1) === page);
+
+  const overlay = (
+    <>
+      {visibleZones.map((zone) => (
+        <ZoneRect key={zone.id} zone={zone} selected={zone.id === selectedZoneId} onSelect={onZoneSelect} />
+      ))}
+      {draftPointA && (draftPointA.pageNumber || 1) === page && (
+        <div
+          className="pointer-events-none absolute z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1"
+          style={{ left: `${draftPointA.positionX * 100}%`, top: `${draftPointA.positionY * 100}%` }}
+        >
+          <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-amber-500 text-[10px] font-black text-slate-950 shadow-lg">A</span>
+          <span className="whitespace-nowrap rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-black text-slate-950 shadow">
+            Klikněte bod B (druhý roh zóny)
+          </span>
+        </div>
+      )}
+      {visibleMarkers.map((marker) => <MarkerPin key={marker.id} marker={marker} />)}
+    </>
+  );
 
   if (plan.format === 'IMAGE') {
     return (
@@ -67,7 +124,7 @@ export function PlanCanvas({ plan, markers, pageNumber, onPageCountChange, onCan
             onClick={handleClick}
           >
             <img src={blobUrl || plan.fileUrl} alt={plan.title} className="block w-full bg-white object-contain" />
-            {markerOverlay}
+            {overlay}
           </div>
         </div>
       </div>
@@ -83,7 +140,7 @@ export function PlanCanvas({ plan, markers, pageNumber, onPageCountChange, onCan
         onPageCountChange={onPageCountChange}
         onMarkerClick={handleClick}
       >
-        {markerOverlay}
+        {overlay}
       </PdfPlanCanvas>
     );
   }
@@ -97,7 +154,7 @@ export function PlanCanvas({ plan, markers, pageNumber, onPageCountChange, onCan
           </a>
         </div>
         <DxfPlanCanvas fileUrl={plan.fileUrl} onMarkerClick={handleClick}>
-          {markerOverlay}
+          {overlay}
         </DxfPlanCanvas>
       </div>
     );

@@ -42,6 +42,8 @@ import autodetectRoutes from './routes/autodetect.routes.js';
 import devicesRoutes from './routes/devices.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import supportRoutes from './routes/support.routes.js';
+import toolsRoutes from './routes/tools.routes.js';
+import complianceDocsRoutes from './routes/compliance-docs.routes.js';
 import { errorHandler } from './middleware/error-handler.js';
 
 export function createApp() {
@@ -116,6 +118,8 @@ export function createApp() {
   app.use('/api/devices', devicesRoutes);
   app.use('/api/notifications', notificationsRoutes);
   app.use('/api/support', supportRoutes);
+  app.use('/api/tools', toolsRoutes);
+  app.use('/api/compliance-docs', complianceDocsRoutes);
 
   app.use(errorHandler);
   return app;

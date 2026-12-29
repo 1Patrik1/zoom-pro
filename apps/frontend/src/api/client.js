@@ -34,5 +34,7 @@ export const api = {
   sync: (token) => apiRequest('/api/sync', { token }),
   post: (path, token, body) => apiRequest(`/api/${path}`, { method: 'POST', token, body }),
   get: (path, token) => apiRequest(`/api/${path}`, { token }),
-  put: (path, token, body) => apiRequest(`/api/${path}`, { method: 'PUT', token, body })
+  put: (path, token, body) => apiRequest(`/api/${path}`, { method: 'PUT', token, body }),
+  patch: (path, token, body) => apiRequest(`/api/${path}`, { method: 'PATCH', token, body }),
+  del: (path, token) => apiRequest(`/api/${path}`, { method: 'DELETE', token })
 };

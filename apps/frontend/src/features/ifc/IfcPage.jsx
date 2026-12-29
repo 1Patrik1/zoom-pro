@@ -124,7 +124,7 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
           setSelectedPlanId(targetPlan.id);
           if (pending?.planId === targetPlan.id) {
             if (pending.autoConvert) {
-              await runPlan2dTo3d(targetPlan, true);
+              await runPlan2dTo3d(targetPlan, true, pending.zoneIds || null);
             } else if (targetPlan.format === 'PDF' || targetPlan.format === 'IMAGE') {
               const u = await buildPlanUnderlayTexture(targetPlan, { scaleDenom: Number(convertScale) || 100 });
               if (active) {
@@ -143,7 +143,7 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, selectedProjectId]);
 
-  async function runPlan2dTo3d(planOverride = null, forceReplace = null) {
+  async function runPlan2dTo3d(planOverride = null, forceReplace = null, zoneIdsOverride = null) {
     const plan = planOverride || projectPlans.find((p) => p.id === selectedPlanId);
     if (!plan) {
       setMsg('Nejprve vyberte nahraný 2D výkres (PDF, DXF nebo obrázek).');

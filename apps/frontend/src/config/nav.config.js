@@ -36,6 +36,7 @@ export const NAV_ITEMS = [
   { id: 'kalkulacka', icon: Calculator, label: 'Kalkulačka', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
   { id: 'faktury', icon: Receipt, label: 'Faktury', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
   { id: 'sklad', icon: Package, label: 'Sklad', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
+  { id: 'naradi-doklady', icon: Package, label: 'Nářadí & Doklady', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
   { id: 'distribuce', icon: Truck, label: 'Distribuce & nákup', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI'] },
   { id: 'vykresy', icon: Map, label: 'Výkresy', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },
   { id: 'scenes-3d', icon: Box, label: '3D scény', roles: ['SUPERADMIN', 'REDITEL', 'ADMINISTRACE', 'VEDOUCI', 'MONTER'] },

@@ -583,6 +583,156 @@ export function calibratePlanUnderlay(underlay, { ptA, ptB, realLengthM, planInf
   };
 }
 
+
+/**
+ * Převod označených 2D zón výkresu s VZT výpisem (rozměr, typ, UK/OSA/OK výška,
+ * odsazení od stěn) přímo do 3D BIM elementů + referenčních stěn v reálných metrech.
+ */
+export function convertPlanZonesTo3DElements(zones = [], { widthM = 16, depthM = 11, planId = null, labelPrefix = 'Zóna' } = {}) {
+  const valid = (Array.isArray(zones) ? zones : []).filter(
+    (z) => z && Number.isFinite(Number(z.x1)) && Number.isFinite(Number(z.y1))
+  );
+  const elements = [];
+  const structure = [];
+
+  valid.forEach((zone, idx) => {
+    const discipline = String(zone.discipline || 'VZT').toUpperCase();
+    const def = DISCIPLINE_DEFAULTS[discipline] || DISCIPLINE_DEFAULTS.VZT;
+    const shape = String(zone.shape || 'RECTANGULAR').toUpperCase();
+    const isRound = shape === 'ROUND';
+    const widthMm = isRound ? undefined : Math.max(50, Number(zone.widthMm) || def.widthMm);
+    const heightMm = isRound ? undefined : Math.max(50, Number(zone.heightMm) || def.heightMm);
+    const diameterMm = isRound ? Math.max(50, Number(zone.diameterMm) || def.diameterMm) : undefined;
+    const ductHeightMm = isRound ? diameterMm : heightMm;
+    const ductWidthMm = isRound ? diameterMm : widthMm;
+
+    const x1 = Number(zone.x1);
+    const y1 = Number(zone.y1);
+    const x2 = Number.isFinite(Number(zone.x2)) ? Number(zone.x2) : x1;
+    const y2 = Number.isFinite(Number(zone.y2)) ? Number(zone.y2) : y1;
+
+    const spanXM = Math.abs(x2 - x1) * widthM;
+    const spanZM = Math.abs(y2 - y1) * depthM;
+    const autoLenMm = Math.max(500, Math.round(Math.max(spanXM, spanZM) * 1000));
+    const lengthMm = Math.max(100, Number(zone.lengthMm) || autoLenMm);
+
+    const dirDeg = Number.isFinite(Number(zone.directionDeg))
+      ? Number(zone.directionDeg)
+      : (spanZM > spanXM ? 90 : 0);
+    const rad = (dirDeg * Math.PI) / 180;
+    const rotationY = Number((-rad).toFixed(4));
+
+    const mountMm = Number.isFinite(Number(zone.mountHeightMm)) ? Number(zone.mountHeightMm) : Math.round(def.elevationM * 1000);
+    const heightRef = String(zone.heightRef || 'UK').toUpperCase();
+    const centerMm = heightRef === 'UK'
+      ? mountMm + ductHeightMm / 2
+      : heightRef === 'OK'
+        ? mountMm - ductHeightMm / 2
+        : mountMm;
+    const ukMm = Math.round(centerMm - ductHeightMm / 2);
+    const okMm = Math.round(centerMm + ductHeightMm / 2);
+    const ceilingMm = Math.max(1500, Number(zone.ceilingHeightMm) || 3200);
+    const hangerLengthMm = Math.max(0, ceilingMm - okMm);
+
+    const x = Number((((x1 + x2) / 2 - 0.5) * widthM).toFixed(3));
+    const z = Number((((y1 + y2) / 2 - 0.5) * depthM).toFixed(3));
+    const y = Number((centerMm / 1000).toFixed(3));
+
+    const { surfaceAreaM2, weightKg } = calcMetrics(
+      isRound ? 'ROUND' : 'RECTANGULAR',
+      widthMm || diameterMm,
+      heightMm || diameterMm,
+      diameterMm || widthMm,
+      lengthMm,
+      def.densityKgM2
+    );
+
+    const dimLabel = isRound ? `Ø${diameterMm}` : `${widthMm}×${heightMm}`;
+    const code = zone.code || `P-${String(idx + 1).padStart(2, '0')}`;
+
+    elements.push({
+      guid: `2D3D-ZONE-${code}-${String(idx + 1).padStart(3, '0')}`,
+      zoneId: zone.id || null,
+      code,
+      discipline,
+      systemType: zone.systemType || 'PRIVOD',
+      ductType: zone.ductType || 'STRAIGHT',
+      name: `${code} ${zone.label || labelPrefix} (${dimLabel}, UK +${ukMm} mm)`,
+      ifcType: def.ifcType,
+      shape: isRound ? 'ROUND' : 'RECTANGULAR',
+      widthMm,
+      heightMm,
+      diameterMm,
+      lengthMm,
+      insulationMm: Number(zone.insulationMm) || 0,
+      surfaceAreaM2,
+      weightKg,
+      x,
+      y,
+      z,
+      rotationY,
+      ukMm,
+      osaMm: Math.round(centerMm),
+      okMm,
+      ceilingHeightMm: ceilingMm,
+      hangerLengthMm,
+      distWallLeftMm: zone.distWallLeftMm ?? null,
+      distWallRightMm: zone.distWallRightMm ?? null,
+      distWallBackMm: zone.distWallBackMm ?? null,
+      distWallFrontMm: zone.distWallFrontMm ?? null,
+      sourcePlanId: planId || zone.planId || null
+    });
+
+    const lenM = lengthMm / 1000;
+    const wM = ductWidthMm / 1000;
+    const halfExtX = (Math.abs(Math.cos(rad)) * lenM + Math.abs(Math.sin(rad)) * wM) / 2;
+    const halfExtZ = (Math.abs(Math.sin(rad)) * lenM + Math.abs(Math.cos(rad)) * wM) / 2;
+    const wallThickMm = 150;
+    const wallThickM = wallThickMm / 1000;
+    const wallHeightM = ceilingMm / 1000;
+
+    const addRefWall = (sideKey, sideLabel, wx, wz, wLenMm, wRotY, distMm) => {
+      structure.push({
+        guid: `2D3D-STRUKTURA-ZONE-${code}-${sideKey}`,
+        discipline: 'STRUKTURA',
+        kind: 'wall',
+        name: `Stěna ${sideLabel} (${code}, odstup ${distMm} mm)`,
+        widthMm: wallThickMm,
+        heightMm: ceilingMm,
+        lengthMm: Math.max(1500, Math.round(wLenMm)),
+        x: Number(wx.toFixed(3)),
+        y: Number((wallHeightM / 2).toFixed(3)),
+        z: Number(wz.toFixed(3)),
+        rotationY: wRotY,
+        surfaceAreaM2: null,
+        weightKg: null
+      });
+    };
+
+    const spanXWallMm = (halfExtX * 2 + 1.6) * 1000;
+    const spanZWallMm = (halfExtZ * 2 + 1.6) * 1000;
+
+    if (zone.distWallLeftMm != null && Number.isFinite(Number(zone.distWallLeftMm))) {
+      const d = Number(zone.distWallLeftMm);
+      addRefWall('L', 'levá', x - halfExtX - d / 1000 - wallThickM / 2, z, spanZWallMm, Math.PI / 2, d);
+    }
+    if (zone.distWallRightMm != null && Number.isFinite(Number(zone.distWallRightMm))) {
+      const d = Number(zone.distWallRightMm);
+      addRefWall('R', 'pravá', x + halfExtX + d / 1000 + wallThickM / 2, z, spanZWallMm, Math.PI / 2, d);
+    }
+    if (zone.distWallBackMm != null && Number.isFinite(Number(zone.distWallBackMm))) {
+      const d = Number(zone.distWallBackMm);
+      addRefWall('B', 'zadní', x, z - halfExtZ - d / 1000 - wallThickM / 2, spanXWallMm, 0, d);
+    }
+    if (zone.distWallFrontMm != null && Number.isFinite(Number(zone.distWallFrontMm))) {
+      const d = Number(zone.distWallFrontMm);
+      addRefWall('F', 'přední', x, z + halfExtZ + d / 1000 + wallThickM / 2, spanXWallMm, 0, d);
+    }
+  });
+
+  return { elements, structure };
+}
+
 /** Kompletní převod 2D výkresu (DXF / PDF / IMAGE) do 3D BIM scény */
 export async function convertPlanTo3D(plan, markers = [], options = {}) {
   if (!plan) throw new Error('Vyberte výkres pro převod.');
@@ -597,6 +747,38 @@ export async function convertPlanTo3D(plan, markers = [], options = {}) {
     scaleDenom: options.scaleDenom || 100,
     labelPrefix: plan.title?.slice(0, 18) || '2D→3D'
   };
+
+  const activeZones = Array.isArray(options.zones) ? options.zones : [];
+  if (activeZones.length > 0 && (plan.format === 'PDF' || plan.format === 'IMAGE' || plan.format === 'DXF')) {
+    const underlay = (plan.format === 'PDF' || plan.format === 'IMAGE')
+      ? await buildPlanUnderlayTexture(plan, { scaleDenom: opts.scaleDenom })
+      : null;
+    const widthM = underlay?.widthM || 16;
+    const depthM = underlay?.depthM || 11;
+    const { elements, structure } = convertPlanZonesTo3DElements(activeZones, {
+      widthM,
+      depthM,
+      planId: plan.id,
+      labelPrefix: opts.labelPrefix
+    });
+    const maxCeilM = Math.max(...activeZones.map((z) => Number(z.ceilingHeightMm) || 0), 0) / 1000 || null;
+    return {
+      underlay,
+      elements,
+      structure,
+      planInfo: {
+        fromZones: true,
+        zoneCount: activeZones.length,
+        ductSizeAnnotationCount: elements.length,
+        mountingElevationsM: [...new Set(elements.map((e) => Number((e.ukMm / 1000).toFixed(3))))],
+        ceilingHeightM: maxCeilM,
+        storyLevels: [],
+        columnCount: 0,
+        wallCount: structure.length
+      },
+      summary: `Převedeno ${elements.length} označených VZT pozic z výkresu „${plan.title}“ do 3D (${structure.length} referenčních stěn z kót odsazení).`
+    };
+  }
 
   if (plan.format === 'DXF') {
     const [{ default: DxfParser }, text] = await Promise.all([

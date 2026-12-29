@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import DxfParser from 'dxf-parser';
 import { dataUrlToUint8Array, fileUrlToText, parseDataUrl } from './planDataUrl.js';
 import { convertDxfTextTo3DElements, convertPlanMarkersTo3DElements } from '../ifc/plan2dTo3d.js';
+import { convertPlanZonesTo3DElements } from '../ifc/plan2dTo3d.js';
 
 describe('planDataUrl & 2D->3D převod', () => {
   it('dekóduje base64 PDF/DXF data URL na bajty a text bez fetch()', async () => {
@@ -56,5 +57,44 @@ describe('planDataUrl & 2D->3D převod', () => {
     expect(elems[0].lengthMm).toBe(10000);
     expect(elems[1].lengthMm).toBe(3000);
     expect(elems[0].discipline).toBe('VODA');
+  });
+});
+
+
+describe('convertPlanZonesTo3DElements', () => {
+  it('převede označenou VZT zónu včetně UK/OSA/OK výšky a referenčních stěn z odstupů', () => {
+    const { elements, structure } = convertPlanZonesTo3DElements([
+      {
+        id: 'z-1',
+        code: 'P-01',
+        label: 'Hlavní přívod',
+        discipline: 'VZT',
+        systemType: 'PRIVOD',
+        ductType: 'STRAIGHT',
+        shape: 'RECTANGULAR',
+        widthMm: 600,
+        heightMm: 400,
+        lengthMm: 3000,
+        directionDeg: 0,
+        mountHeightMm: 2600,
+        heightRef: 'UK',
+        ceilingHeightMm: 3400,
+        distWallLeftMm: 250,
+        distWallBackMm: 400,
+        x1: 0.2,
+        y1: 0.3,
+        x2: 0.5,
+        y2: 0.4
+      }
+    ], { widthM: 20, depthM: 10 });
+
+    expect(elements).toHaveLength(1);
+    expect(elements[0].ukMm).toBe(2600);
+    expect(elements[0].osaMm).toBe(2800);
+    expect(elements[0].okMm).toBe(3000);
+    expect(elements[0].hangerLengthMm).toBe(400);
+    expect(elements[0].y).toBeCloseTo(2.8, 3);
+    expect(structure).toHaveLength(2);
+    expect(structure.every((s) => s.kind === 'wall')).toBe(true);
   });
 });
