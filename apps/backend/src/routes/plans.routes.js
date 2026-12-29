@@ -6,6 +6,7 @@ import { requireCapability } from '../middleware/require-capability.js';
 import { validateRequest } from '../middleware/validate-request.js';
 import { validators } from '../validators/request-validators.js';
 import { plansService } from '../services/plans.service.js';
+import { planZoneAiService } from '../services/plan-zone-ai.service.js';
 
 const router = Router();
 
@@ -111,6 +112,18 @@ router.delete(
   requireCapability('plans.annotate'),
   validateRequest({ params: validators.zoneIdParam }),
   asyncHandler(async (req, res) => res.json(await plansService.deleteZone(req.user.companyId, req.params.zoneId)))
+);
+
+
+const zoneAiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+
+router.post(
+  '/:id/analyze-zone',
+  auth,
+  requireCapability('plans.annotate'),
+  zoneAiLimiter,
+  validateRequest({ params: validators.planIdParam, body: validators.planZoneAnalyze }),
+  asyncHandler(async (req, res) => res.json(await planZoneAiService.analyzeZone(req.user.companyId, req.params.id, req.body)))
 );
 
 export default router;

@@ -516,7 +516,7 @@ export const validators = {
   },
   planZoneCreate(body) {
     const SYSTEMS = ['PRIVOD', 'ODVOD', 'VYFUK', 'CERSTVY', 'CIRKULACE', 'JINE'];
-    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER'];
+    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER', 'END_CAP', 'DIFFUSER'];
     const SHAPES = ['RECTANGULAR', 'ROUND', 'OVAL'];
     const REFS = ['UK', 'OSA', 'OK'];
     const unitCoord = (v, name) => requiredNumber(v, name) || (Number(v) < 0 || Number(v) > 1 ? `${name} musí být mezi 0 a 1` : null);
@@ -560,7 +560,7 @@ export const validators = {
   },
   planZoneUpdate(body) {
     const SYSTEMS = ['PRIVOD', 'ODVOD', 'VYFUK', 'CERSTVY', 'CIRKULACE', 'JINE'];
-    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER'];
+    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER', 'END_CAP', 'DIFFUSER'];
     const SHAPES = ['RECTANGULAR', 'ROUND', 'OVAL'];
     const REFS = ['UK', 'OSA', 'OK'];
     const optNumRange = (v, name, min, max) => {
@@ -664,6 +664,18 @@ export const validators = {
       !body.expiresAt || Number.isNaN(Date.parse(String(body.expiresAt))) ? 'expiresAt musí být platné datum' : null,
       body.fileUrl !== undefined && body.fileUrl !== null && (typeof body.fileUrl !== 'string' || body.fileUrl.length > 4_500_000) ? 'fileUrl je neplatný nebo příliš velký' : null,
       body.notes !== undefined && body.notes !== null && typeof body.notes !== 'string' ? 'notes musí být text' : null
+    ]);
+  },
+  planZoneAnalyze(body) {
+    return collect([
+      requiredString(body.imageDataUrl, 'imageDataUrl', 30),
+      typeof body.imageDataUrl === 'string' && !body.imageDataUrl.startsWith('data:image/') ? 'imageDataUrl musí být data:image/*' : null,
+      typeof body.imageDataUrl === 'string' && body.imageDataUrl.length > 5_000_000 ? 'imageDataUrl je příliš velký' : null,
+      body.scaleDenom !== undefined ? optionalNumber(body.scaleDenom, 'scaleDenom') : null,
+      body.zoneWidthM !== undefined ? optionalNumber(body.zoneWidthM, 'zoneWidthM') : null,
+      body.zoneHeightM !== undefined ? optionalNumber(body.zoneHeightM, 'zoneHeightM') : null,
+      body.nextIndex !== undefined ? optionalNumber(body.nextIndex, 'nextIndex') : null,
+      body.vectorTexts !== undefined && !Array.isArray(body.vectorTexts) ? 'vectorTexts musí být pole' : null
     ]);
   }
 };
