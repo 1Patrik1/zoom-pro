@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
+import { SharpCalibCanvas } from './SharpCalibCanvas.jsx';
+import { applyElementPatch, buildConnectedElement, buildDuplicatedElement } from './ifcElementActions.js';
 import { buildPlanUnderlayTexture, calibratePlanUnderlay, convertPlanTo3D } from './plan2dTo3d.js';
 
 // Multi-profesní demonstrační prvky (VZT, Voda, Topení, Elektro)
@@ -102,31 +104,41 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     lengthMm: 2000
   });
 
-  // Načtení reálných výkresů z /api/plans + zpracování prokliku z Výkresů (2D -> 3D)
+  // Načtení reálných výkresů z /api/plans + spolehlivé zpracování prokliku z Výkresů (2D -> 3D)
   useEffect(() => {
     let active = true;
     async function loadPlansForIfc() {
       if (!token) return;
       try {
-        const suffix = selectedProjectId ? `?projectId=${encodeURIComponent(selectedProjectId)}` : '';
+        let pending = null;
+        try {
+          const raw = sessionStorage.getItem('zoompro:pending-plan-3d');
+          if (raw) pending = JSON.parse(raw);
+        } catch { /* ignore */ }
+
+        // Pokud je vyžádán konkrétní výkres z Výkresů, načti všechny plány firmy aby nezmizel filtrem projektu
+        const suffix = (!pending?.planId && selectedProjectId) ? `?projectId=${encodeURIComponent(selectedProjectId)}` : '';
         const rows = await api.get(`plans${suffix}`, token);
         if (!active) return;
         const list = Array.isArray(rows) ? rows : [];
         setProjectPlans(list);
 
-        let pending = null;
-        try {
-          const raw = sessionStorage.getItem('zoompro:pending-plan-3d');
-          if (raw) {
-            pending = JSON.parse(raw);
-            sessionStorage.removeItem('zoompro:pending-plan-3d');
-          }
-        } catch { /* ignore */ }
+        let targetPlan = (pending?.planId && list.find((p) => p.id === pending.planId)) || null;
+        if (pending?.planId && !targetPlan) {
+          try {
+            const direct = await api.get(`plans/${pending.planId}`, token);
+            if (active && direct?.id) {
+              targetPlan = direct;
+              setProjectPlans((prev) => (prev.some((x) => x.id === direct.id) ? prev : [direct, ...prev]));
+            }
+          } catch { /* ignore */ }
+        }
+        if (!targetPlan) targetPlan = list[0] || null;
 
-        const targetPlan = (pending?.planId && list.find((p) => p.id === pending.planId)) || list[0] || null;
         if (targetPlan) {
           setSelectedPlanId(targetPlan.id);
           if (pending?.planId === targetPlan.id) {
+            try { sessionStorage.removeItem('zoompro:pending-plan-3d'); } catch { /* ignore */ }
             if (pending.autoConvert) {
               await runPlan2dTo3d(targetPlan, true, pending.zoneIds || null);
             } else if (targetPlan.format === 'PDF' || targetPlan.format === 'IMAGE') {
@@ -146,6 +158,68 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, selectedProjectId]);
+
+  const [savingZoneGuid, setSavingZoneGuid] = useState('');
+
+  function handleUpdate3DElement(guid, patch) {
+    setElements((prev) => prev.map((el) => (el.guid === guid ? applyElementPatch(el, patch) : el)));
+  }
+
+  function handleAddConnected3DElement(sourceGuid, kind) {
+    setElements((prev) => {
+      const src = prev.find((el) => el.guid === sourceGuid);
+      if (!src) return prev;
+      const next = buildConnectedElement(src, kind, prev.length + 1);
+      setSelectedGuid(next.guid);
+      setMsg(`Připojen prvek „${next.name}“ na konec vybrané trasy.`);
+      return [...prev, next];
+    });
+  }
+
+  function handleDuplicate3DElement(sourceGuid) {
+    setElements((prev) => {
+      const src = prev.find((el) => el.guid === sourceGuid);
+      if (!src) return prev;
+      const dup = buildDuplicatedElement(src, prev.length + 1);
+      setSelectedGuid(dup.guid);
+      setMsg(`Prvek zduplikován jako „${dup.name}“.`);
+      return [...prev, dup];
+    });
+  }
+
+  async function handleSaveElementToZone(el) {
+    if (!el?.zoneId || !token) return;
+    setSavingZoneGuid(el.guid);
+    try {
+      const payload = {
+        ductType: el.ductType || 'STRAIGHT',
+        shape: el.shape || 'RECTANGULAR',
+        widthMm: el.shape === 'ROUND' ? null : Math.round(Number(el.widthMm) || 500),
+        heightMm: el.shape === 'ROUND' ? null : Math.round(Number(el.heightMm) || 300),
+        diameterMm: el.shape === 'ROUND' ? Math.round(Number(el.diameterMm) || 250) : null,
+        lengthMm: Math.round(Number(el.lengthMm) || 1500),
+        directionDeg: Math.round((-(Number(el.rotationY) || 0) * 180) / Math.PI),
+        mountHeightMm: Math.round(el.ukMm ?? ((Number(el.y) || 2.8) * 1000)),
+        heightRef: 'UK'
+      };
+      if (underlayPlan?.widthM > 0 && underlayPlan?.depthM > 0) {
+        const cx = Math.max(0.02, Math.min(0.98, Number(el.x) / underlayPlan.widthM + 0.5));
+        const cy = Math.max(0.02, Math.min(0.98, Number(el.z) / underlayPlan.depthM + 0.5));
+        const halfW = Math.min(0.2, Math.max(0.02, (Number(el.lengthMm) || 1500) / 1000 / underlayPlan.widthM / 2));
+        const halfH = Math.min(0.2, Math.max(0.02, (Number(el.widthMm || el.diameterMm) || 400) / 1000 / underlayPlan.depthM / 2));
+        payload.x1 = Number(Math.max(0, cx - halfW).toFixed(4));
+        payload.x2 = Number(Math.min(1, cx + halfW).toFixed(4));
+        payload.y1 = Number(Math.max(0, cy - halfH).toFixed(4));
+        payload.y2 = Number(Math.min(1, cy + halfH).toFixed(4));
+      }
+      await api.patch(`plans/zones/${el.zoneId}`, token, payload);
+      setMsg(`Změny pozice „${el.name}“ uloženy zpět do výkresu v databázi.`);
+    } catch (err) {
+      setMsg(`Chyba ukládání pozice: ${err?.message || err}`);
+    } finally {
+      setSavingZoneGuid('');
+    }
+  }
 
   async function runPlan2dTo3d(planOverride = null, forceReplace = null, zoneIdsOverride = null) {
     const plan = planOverride || projectPlans.find((p) => p.id === selectedPlanId);
@@ -610,91 +684,22 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
           </div>
 
           <div className="flex gap-3 items-stretch">
-            {/* Scrollovatelný a zoomovatelný výkres */}
-            <div
-              ref={calibScrollRef}
-              onWheel={(e) => {
-                if (e.ctrlKey || e.metaKey) {
-                  e.preventDefault();
-                  const delta = e.deltaY < 0 ? 0.5 : -0.5;
-                  setCalibZoom((z) => Math.max(1, Math.min(8, Number((z + delta).toFixed(2)))));
+            <SharpCalibCanvas
+              underlayPlan={underlayPlan}
+              calibZoom={calibZoom}
+              calibPanMode={calibPanMode}
+              calibPtA={calibPtA}
+              calibPtB={calibPtB}
+              onZoomChange={setCalibZoom}
+              onPickPoint={(pt) => {
+                if (!calibPtA || (calibPtA && calibPtB)) {
+                  setCalibPtA(pt);
+                  setCalibPtB(null);
+                } else {
+                  setCalibPtB(pt);
                 }
               }}
-              onMouseDown={(e) => {
-                if (!calibPanMode && e.button !== 1) return;
-                const el = calibScrollRef.current;
-                if (!el) return;
-                calibDragRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
-              }}
-              onMouseMove={(e) => {
-                const drag = calibDragRef.current;
-                const el = calibScrollRef.current;
-                if (!drag || !el) return;
-                el.scrollLeft = drag.left - (e.clientX - drag.x);
-                el.scrollTop = drag.top - (e.clientY - drag.y);
-              }}
-              onMouseUp={() => { calibDragRef.current = null; }}
-              onMouseLeave={() => { calibDragRef.current = null; }}
-              className={`relative flex-1 max-h-[65vh] overflow-auto rounded-xl border border-slate-700 bg-slate-950 ${calibPanMode ? 'cursor-grab active:cursor-grabbing' : ''}`}
-            >
-              <div
-                className={`relative inline-block select-none ${calibPanMode ? 'pointer-events-none' : 'cursor-crosshair'}`}
-                style={{ width: `${Math.round(calibZoom * 100)}%` }}
-                onClick={(e) => {
-                  if (calibPanMode) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (!rect.width || !rect.height) return;
-                  const pxW = Number(underlayPlan.pixelWidth) || rect.width;
-                  const pxH = Number(underlayPlan.pixelHeight) || rect.height;
-                  const pt = {
-                    x: Math.max(0, Math.min(pxW, Math.round(((e.clientX - rect.left) / rect.width) * pxW))),
-                    y: Math.max(0, Math.min(pxH, Math.round(((e.clientY - rect.top) / rect.height) * pxH)))
-                  };
-                  if (!calibPtA || (calibPtA && calibPtB)) {
-                    setCalibPtA(pt);
-                    setCalibPtB(null);
-                  } else {
-                    setCalibPtB(pt);
-                  }
-                }}
-              >
-                <img
-                  src={underlayPlan.dataUrl}
-                  alt="Kalibrace podkladu"
-                  draggable={false}
-                  className="block w-full h-auto bg-white"
-                />
-                {calibPtA && calibPtB && underlayPlan.pixelWidth > 0 && underlayPlan.pixelHeight > 0 && (
-                  <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${underlayPlan.pixelWidth} ${underlayPlan.pixelHeight}`} preserveAspectRatio="none">
-                    <line
-                      x1={calibPtA.x}
-                      y1={calibPtA.y}
-                      x2={calibPtB.x}
-                      y2={calibPtB.y}
-                      stroke="#f59e0b"
-                      strokeWidth={Math.max(2, underlayPlan.pixelWidth / 400)}
-                      strokeDasharray="10 6"
-                    />
-                  </svg>
-                )}
-                {calibPtA && underlayPlan.pixelWidth > 0 && (
-                  <div
-                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center h-6 w-6 rounded-full border-2 border-white bg-sky-600 text-[11px] font-black text-white shadow-lg"
-                    style={{ left: `${(calibPtA.x / underlayPlan.pixelWidth) * 100}%`, top: `${(calibPtA.y / underlayPlan.pixelHeight) * 100}%` }}
-                  >
-                    A
-                  </div>
-                )}
-                {calibPtB && underlayPlan.pixelWidth > 0 && (
-                  <div
-                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center h-6 w-6 rounded-full border-2 border-white bg-amber-500 text-[11px] font-black text-slate-950 shadow-lg"
-                    style={{ left: `${(calibPtB.x / underlayPlan.pixelWidth) * 100}%`, top: `${(calibPtB.y / underlayPlan.pixelHeight) * 100}%` }}
-                  >
-                    B
-                  </div>
-                )}
-              </div>
-            </div>
+            />
 
             {/* Pravá ZOOM & PAN lišta */}
             <div className="flex w-16 shrink-0 flex-col items-center justify-start gap-2 rounded-xl border border-sky-500/40 bg-slate-950 p-2 text-xs">
@@ -702,7 +707,7 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
               <button
                 type="button"
                 title="Přiblížit"
-                onClick={() => setCalibZoom((z) => Math.min(8, Number((z + (z >= 2 ? 1 : 0.5)).toFixed(2))))}
+                onClick={() => setCalibZoom((z) => Math.min(12, Number((z + (z >= 4 ? 1.5 : z >= 2 ? 0.5 : 0.25)).toFixed(2))))}
                 className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-lg font-black text-white hover:border-sky-500 hover:bg-sky-600/20"
               >
                 +
@@ -711,7 +716,7 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
               <button
                 type="button"
                 title="Oddálit"
-                onClick={() => setCalibZoom((z) => Math.max(1, Number((z - (z > 2 ? 1 : 0.5)).toFixed(2))))}
+                onClick={() => setCalibZoom((z) => Math.max(1, Number((z - (z > 4 ? 1.5 : z > 2 ? 0.5 : 0.25)).toFixed(2))))}
                 className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-lg font-black text-white hover:border-sky-500 hover:bg-sky-600/20"
               >
                 −
@@ -755,6 +760,11 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
         onSelectElement={(guid) => setSelectedGuid(guid)}
         onSelectCollision={(col) => setSelectedCollisionId(col.id)}
         onDeleteElement={handleDeleteElement}
+        onUpdateElement={handleUpdate3DElement}
+        onAddConnectedElement={handleAddConnected3DElement}
+        onDuplicateElement={handleDuplicate3DElement}
+        onSaveElementToZone={handleSaveElementToZone}
+        savingZoneGuid={savingZoneGuid}
         showCollisions={showCollisions}
         height="540px"
       />

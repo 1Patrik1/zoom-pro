@@ -484,7 +484,7 @@ export async function buildPlanUnderlayTexture(plan, { scaleDenom = 100 } = {}) 
     const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
     const page = await doc.getPage(1);
     const baseVp = page.getViewport({ scale: 1 });
-    const renderScale = Math.min(2, 1800 / Math.max(baseVp.width, baseVp.height));
+    const renderScale = Math.min(3.5, 3600 / Math.max(baseVp.width, baseVp.height));
     const vp = page.getViewport({ scale: renderScale });
 
     const canvas = document.createElement('canvas');
@@ -504,6 +504,7 @@ export async function buildPlanUnderlayTexture(plan, { scaleDenom = 100 } = {}) 
       planId: plan.id,
       title: plan.title,
       format: 'PDF',
+      sourceFileUrl: plan.fileUrl,
       dataUrl: canvas.toDataURL('image/png'),
       pixelWidth: canvas.width,
       pixelHeight: canvas.height,

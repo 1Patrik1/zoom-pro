@@ -1,5 +1,24 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
+import {
+  Box,
+  Layers,
+  Eye,
+  EyeOff,
+  RotateCw,
+  AlertTriangle,
+  Trash2,
+  Plus,
+  Flame,
+  Droplet,
+  Zap,
+  Wind,
+  Move,
+  Crosshair,
+  Copy,
+  Save,
+  ArrowUpDown
+} from 'lucide-react';
 
 function disposeObject3D(root) {
   if (!root) return;
@@ -14,44 +33,59 @@ function disposeObject3D(root) {
     }
   });
 }
-import {
-  Box,
-  Layers,
-  Eye,
-  EyeOff,
-  RotateCw,
-  Maximize2,
-  Minimize2,
-  Info,
-  CheckCircle,
-  FileSpreadsheet,
-  AlertTriangle,
-  Trash2,
-  Plus,
-  Flame,
-  Droplet,
-  Zap,
-  Wind
-} from 'lucide-react';
 
 export const DISCIPLINE_COLORS = {
   STRUKTURA: 0x64748b,
-  // VZT
-  VZT_SUPPLY: 0x38bdf8,   // Přívod VZT - Azurová
-  VZT_EXHAUST: 0xf97316,  // Odtah VZT - Oranžová
-  VZT_DEFAULT: 0x0ea5e9,  // Obecná VZT - Modrá
-  // VODA / ZTI
-  VODA_COLD: 0x2563eb,    // Studená pitná voda - Modrá
-  VODA_HOT: 0xef4444,     // Teplá užitková voda - Červená
-  VODA_WASTE: 0x78350f,   // Kanalizace / Odpad - Hnědá
-  // TOPENÍ
-  TOPENI_FLOW: 0xd97706,  // Topná větev - Jantarová
-  TOPENI_RETURN: 0x8b5cf6,// Zpátečka topení - Fialová
-  // ELEKTRO
-  ELEKTRO_TRAY: 0xeab308, // Kabelový žlab - Žlutá
-  // OSTATNÍ
+  VZT_SUPPLY: 0x38bdf8,
+  VZT_EXHAUST: 0xf97316,
+  VZT_DEFAULT: 0x0ea5e9,
+  VZT_FITTING: 0xf59e0b,
+  VODA_COLD: 0x2563eb,
+  VODA_HOT: 0xef4444,
+  VODA_WASTE: 0x78350f,
+  TOPENI_FLOW: 0xd97706,
+  TOPENI_RETURN: 0x8b5cf6,
+  ELEKTRO_TRAY: 0xeab308,
   DEFAULT: 0x94a3b8
 };
+
+const DUCT_TYPE_OPTIONS = [
+  { id: 'STRAIGHT', label: 'Rovné potrubí' },
+  { id: 'ELBOW_90', label: 'Koleno 90°' },
+  { id: 'ELBOW_45', label: 'Koleno 45°' },
+  { id: 'TEE', label: 'T-kus / Odbočka' },
+  { id: 'REDUCER', label: 'Redukce / Přechod' },
+  { id: 'OFFSET', label: 'Etážka' },
+  { id: 'DAMPER', label: 'Klapka (BSK/RKL)' },
+  { id: 'SILENCER', label: 'Tlumič (SD)' }
+];
+
+function buildElementGeometry(el) {
+  const dt = String(el.ductType || 'STRAIGHT').toUpperCase();
+  const w = el.dimW;
+  const h = el.dimH;
+  const l = el.dimL;
+
+  if (dt === 'REDUCER') {
+    if (el.isRound) {
+      const geo = new THREE.CylinderGeometry((w / 2) * 0.72, w / 2, l, 16);
+      geo.rotateZ(Math.PI / 2);
+      return geo;
+    }
+    const geo = new THREE.CylinderGeometry(Math.max(w, h) * 0.48, Math.max(w, h) * 0.7, l, 4);
+    geo.rotateY(Math.PI / 4);
+    geo.rotateZ(Math.PI / 2);
+    return geo;
+  }
+
+  if (el.isRound) {
+    const geo = new THREE.CylinderGeometry(w / 2, w / 2, l, 18);
+    geo.rotateZ(Math.PI / 2);
+    return geo;
+  }
+
+  return new THREE.BoxGeometry(l, h, w);
+}
 
 export function Ifc3DViewer({
   elements = [],
@@ -61,63 +95,91 @@ export function Ifc3DViewer({
   onSelectElement = () => {},
   onSelectCollision = () => {},
   onDeleteElement = null,
+  onUpdateElement = null,
+  onAddConnectedElement = null,
+  onDuplicateElement = null,
+  onSaveElementToZone = null,
+  savingZoneGuid = '',
   showCollisions = true,
-  showPlanGrid = true,
   underlayPlan = null,
-  height = '520px'
+  height = '560px'
 }) {
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
   const rendererRef = useRef(null);
   const cameraRef = useRef(null);
   const groupRef = useRef(null);
+  const gizmoGroupRef = useRef(null);
   const collisionGroupRef = useRef(null);
   const underlayGroupRef = useRef(null);
   const meshMapRef = useRef(new Map());
+  const cameraCtrlRef = useRef({
+    spherical: { radius: 14, theta: 0.75, phi: 1.05 },
+    target: new THREE.Vector3(0, 1.5, 0),
+    update: () => {}
+  });
 
   const [wireframe, setWireframe] = useState(false);
   const [showUnderlay, setShowUnderlay] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [disciplineFilter, setDisciplineFilter] = useState('ALL');
+  const [interactionMode, setInteractionMode] = useState('orbit'); // 'orbit' | 'moveXZ' | 'moveY'
+  const [stepMm, setStepMm] = useState(250);
   const [hoveredElement, setHoveredElement] = useState(null);
   const [hoveredCollision, setHoveredCollision] = useState(null);
 
-  // Normalizace prvků a přiřazení barev dle profesí
+  // Stabilní refy pro event listenery (aby se WebGL scéna neničila při každé změně stavu)
+  const autoRotateRef = useRef(autoRotate);
+  const modeRef = useRef(interactionMode);
+  const selectedGuidRef = useRef(selectedGuid);
+  const onSelectElementRef = useRef(onSelectElement);
+  const onSelectCollisionRef = useRef(onSelectCollision);
+  const onUpdateElementRef = useRef(onUpdateElement);
+  const elementsRef = useRef(elements);
+
+  autoRotateRef.current = autoRotate;
+  modeRef.current = interactionMode;
+  selectedGuidRef.current = selectedGuid;
+  onSelectElementRef.current = onSelectElement;
+  onSelectCollisionRef.current = onSelectCollision;
+  onUpdateElementRef.current = onUpdateElement;
+  elementsRef.current = elements;
+
   const processedElements = useMemo(() => {
-    return elements.map((el, idx) => {
+    return (Array.isArray(elements) ? elements : []).map((el, idx) => {
       const discipline = (el.discipline || 'VZT').toUpperCase();
       const name = (el.name || '').toUpperCase();
+      const sys = String(el.systemType || '').toUpperCase();
+      const dt = String(el.ductType || 'STRAIGHT').toUpperCase();
       let colorKey = 'DEFAULT';
 
       if (discipline === 'VZT') {
-        if (name.includes('ODTAH') || name.includes('EXHAUST') || name.includes('V2')) colorKey = 'VZT_EXHAUST';
-        else if (name.includes('PŘÍVOD') || name.includes('SUPPLY') || name.includes('V1')) colorKey = 'VZT_SUPPLY';
+        if (dt === 'DAMPER' || dt === 'SILENCER') colorKey = 'VZT_FITTING';
+        else if (sys === 'ODVOD' || sys === 'VYFUK' || name.includes('ODTAH') || name.includes('ODVOD') || name.includes('ABL') || name.includes('V2')) colorKey = 'VZT_EXHAUST';
+        else if (sys === 'PRIVOD' || sys === 'CERSTVY' || name.includes('PŘÍVOD') || name.includes('SUPPLY') || name.includes('ZUL') || name.includes('V1')) colorKey = 'VZT_SUPPLY';
         else colorKey = 'VZT_DEFAULT';
       } else if (discipline === 'VODA') {
         if (name.includes('TEPLÁ') || name.includes('TUV') || name.includes('HOT')) colorKey = 'VODA_HOT';
         else if (name.includes('KANAL') || name.includes('ODPAD') || name.includes('WASTE')) colorKey = 'VODA_WASTE';
         else colorKey = 'VODA_COLD';
       } else if (discipline === 'TOPENI') {
-        if (name.includes('ZPÁTEČKA') || name.includes('RETURN')) colorKey = 'TOPENI_RETURN';
-        else colorKey = 'TOPENI_FLOW';
+        colorKey = (name.includes('ZPÁTEČKA') || name.includes('RETURN')) ? 'TOPENI_RETURN' : 'TOPENI_FLOW';
       } else if (discipline === 'ELEKTRO') {
         colorKey = 'ELEKTRO_TRAY';
       } else if (discipline === 'STRUKTURA') {
         colorKey = 'STRUKTURA';
       }
 
-      // Rozměry
       const w = Math.max(0.05, (el.widthMm || el.diameterMm || 300) / 1000);
       const h = Math.max(0.05, (el.heightMm || el.diameterMm || 300) / 1000);
       const l = Math.max(0.1, (el.lengthMm || 1500) / 1000);
-      const isRound = el.shape === 'ROUND' || (!el.heightMm && el.diameterMm);
+      const isRound = el.shape === 'ROUND' || (!el.heightMm && Boolean(el.diameterMm));
 
-      // Pozice
       const col = idx % 6;
       const row = Math.floor(idx / 6);
-      const x = el.x != null ? el.x : (col - 2.5) * 1.8;
-      const y = el.y != null ? el.y : 1.2 + (row % 3) * 0.8;
-      const z = el.z != null ? el.z : -(Math.floor(row / 3)) * 2.0;
+      const x = el.x != null ? Number(el.x) : (col - 2.5) * 1.8;
+      const y = el.y != null ? Number(el.y) : 1.2 + (row % 3) * 0.8;
+      const z = el.z != null ? Number(el.z) : -(Math.floor(row / 3)) * 2.0;
 
       return {
         ...el,
@@ -132,24 +194,54 @@ export function Ifc3DViewer({
     });
   }, [elements]);
 
+  const selectedElement = useMemo(
+    () => processedElements.find((e) => e.guid === selectedGuid) || null,
+    [processedElements, selectedGuid]
+  );
+
+  // Vycentrovat kameru na prvky nebo podklad
+  const fitCameraToScene = useCallback(() => {
+    const ctrl = cameraCtrlRef.current;
+    const pts = processedElements.filter((e) => e.discipline !== 'STRUKTURA');
+    const source = pts.length ? pts : processedElements;
+
+    if (source.length > 0) {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const el of source) {
+        const [x, y, z] = el.pos;
+        const pad = Math.max(el.dimL, el.dimW) / 2;
+        minX = Math.min(minX, x - pad); maxX = Math.max(maxX, x + pad);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y + el.dimH);
+        minZ = Math.min(minZ, z - pad); maxZ = Math.max(maxZ, z + pad);
+      }
+      ctrl.target.set((minX + maxX) / 2, Math.max(1.0, (minY + maxY) / 2), (minZ + maxZ) / 2);
+      const span = Math.max(maxX - minX, maxZ - minZ, 6);
+      ctrl.spherical.radius = Math.max(6, Math.min(65, span * 1.15));
+      ctrl.update();
+      return;
+    }
+
+    if (underlayPlan?.widthM) {
+      ctrl.target.set(0, 1.2, 0);
+      ctrl.spherical.radius = Math.max(10, Math.min(65, Math.max(underlayPlan.widthM, underlayPlan.depthM || 10) * 0.95));
+      ctrl.update();
+    }
+  }, [processedElements, underlayPlan]);
+
+  // Inicializace WebGL scény (pouze při mountu nebo změně height)
   useEffect(() => {
     if (!mountRef.current) return;
     const container = mountRef.current;
     const width = container.clientWidth || 800;
-    const heightPx = parseInt(height, 10) || 520;
+    const heightPx = parseInt(height, 10) || 560;
 
-    // SCÉNA
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0a0f1d);
     sceneRef.current = scene;
 
-    // KAMERA
     const camera = new THREE.PerspectiveCamera(45, width / heightPx, 0.1, 1000);
-    camera.position.set(7, 6, 9);
-    camera.lookAt(0, 1.2, 0);
     cameraRef.current = camera;
 
-    // RENDERER
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setSize(width, heightPx);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -157,114 +249,209 @@ export function Ifc3DViewer({
     container.replaceChildren(renderer.domElement);
     rendererRef.current = renderer;
 
-    // SVĚTLA
-    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
-    const dirLight1 = new THREE.DirectionalLight(0x38bdf8, 2.2);
-    dirLight1.position.set(10, 18, 12);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+    const dirLight1 = new THREE.DirectionalLight(0x38bdf8, 2.0);
+    dirLight1.position.set(15, 25, 18);
     scene.add(dirLight1);
-    const dirLight2 = new THREE.DirectionalLight(0xf59e0b, 1.3);
-    dirLight2.position.set(-10, -5, -10);
+    const dirLight2 = new THREE.DirectionalLight(0xf59e0b, 1.2);
+    dirLight2.position.set(-15, 10, -15);
     scene.add(dirLight2);
 
-    // Mřížka stavby / podkladový plán
-    const grid = new THREE.GridHelper(24, 24, 0x334155, 0x1e293b);
+    const grid = new THREE.GridHelper(60, 60, 0x334155, 0x1e293b);
     grid.position.y = 0;
     scene.add(grid);
 
-    // Skupiny pro geometrii a kolize
+    // DŮLEŽITÉ: všechny 4 skupiny přidány do scény včetně underlayGroup + gizmoGroup
+    const underlayGroup = new THREE.Group();
+    scene.add(underlayGroup);
+    underlayGroupRef.current = underlayGroup;
+
     const modelGroup = new THREE.Group();
     scene.add(modelGroup);
     groupRef.current = modelGroup;
+
+    const gizmoGroup = new THREE.Group();
+    scene.add(gizmoGroup);
+    gizmoGroupRef.current = gizmoGroup;
 
     const colGroup = new THREE.Group();
     scene.add(colGroup);
     collisionGroupRef.current = colGroup;
 
-    // Orbit interakce
-    let isDragging = false;
-    let prevMousePos = { x: 0, y: 0 };
-    let spherical = { radius: 11, theta: 0.8, phi: 1.05 };
-
+    const ctrl = cameraCtrlRef.current;
     const updateCameraPos = () => {
-      camera.position.x = spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
-      camera.position.y = spherical.radius * Math.cos(spherical.phi);
-      camera.position.z = spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
-      camera.lookAt(0, 1.2, 0);
+      const { spherical, target } = ctrl;
+      camera.position.x = target.x + spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+      camera.position.y = target.y + spherical.radius * Math.cos(spherical.phi);
+      camera.position.z = target.z + spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+      camera.lookAt(target);
     };
+    ctrl.update = updateCameraPos;
     updateCameraPos();
 
-    const onMouseDown = (e) => {
-      isDragging = true;
-      prevMousePos = { x: e.clientX, y: e.clientY };
-    };
+    let dragKind = null; // 'orbit' | 'pan' | 'moveXZ' | 'moveY'
+    let dragStartMouse = { x: 0, y: 0 };
+    let prevMousePos = { x: 0, y: 0 };
+    let movedPx = 0;
+    let draggedGuid = null;
+    let dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let dragOffset = new THREE.Vector3();
+    let dragStartElY = 0;
 
-    const onMouseMove = (e) => {
-      if (isDragging) {
-        const deltaX = e.clientX - prevMousePos.x;
-        const deltaY = e.clientY - prevMousePos.y;
-        spherical.theta -= deltaX * 0.007;
-        spherical.phi = Math.max(0.1, Math.min(Math.PI / 2 - 0.05, spherical.phi - deltaY * 0.007));
-        prevMousePos = { x: e.clientX, y: e.clientY };
-        updateCameraPos();
-      }
-
-      // Raycasting
+    const getMouseNdc = (e) => {
       const rect = container.getBoundingClientRect();
-      const mouse = new THREE.Vector2(
+      return new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1
       );
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(mouse, camera);
+    };
 
-      // Kontrola kolizí
-      const colIntersects = raycaster.intersectObjects(colGroup.children);
-      if (colIntersects.length > 0 && colIntersects[0].object.userData?.collisionId) {
-        setHoveredCollision(colIntersects[0].object.userData.collision);
+    const onContextMenu = (e) => e.preventDefault();
+
+    const onMouseDown = (e) => {
+      dragStartMouse = { x: e.clientX, y: e.clientY };
+      prevMousePos = { x: e.clientX, y: e.clientY };
+      movedPx = 0;
+
+      // Pravé tlačítko nebo Shift+levé = posun kamery (PAN)
+      if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+        dragKind = 'pan';
+        return;
+      }
+
+      if (e.button === 0 && (modeRef.current === 'moveXZ' || modeRef.current === 'moveY') && onUpdateElementRef.current) {
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(getMouseNdc(e), camera);
+        const hits = raycaster.intersectObjects(modelGroup.children, true);
+        const hitMesh = hits.find((h) => h.object.userData?.guid || h.object.parent?.userData?.guid);
+        const hitData = hitMesh ? (hitMesh.object.userData?.guid ? hitMesh.object.userData : hitMesh.object.parent.userData) : null;
+        if (hitData?.guid) {
+          onSelectElementRef.current?.(hitData.guid);
+          draggedGuid = hitData.guid;
+          const mesh = meshMapRef.current.get(hitData.guid);
+          if (modeRef.current === 'moveXZ' && mesh) {
+            dragKind = 'moveXZ';
+            dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -mesh.position.y);
+            const intersectPt = new THREE.Vector3();
+            raycaster.ray.intersectPlane(dragPlane, intersectPt);
+            dragOffset.copy(mesh.position).sub(intersectPt);
+            return;
+          }
+          if (modeRef.current === 'moveY' && mesh) {
+            dragKind = 'moveY';
+            dragStartElY = mesh.position.y;
+            return;
+          }
+        }
+      }
+
+      if (e.button === 0) {
+        dragKind = 'orbit';
+      }
+    };
+
+    const onMouseMove = (e) => {
+      const dx = e.clientX - prevMousePos.x;
+      const dy = e.clientY - prevMousePos.y;
+      movedPx += Math.hypot(dx, dy);
+
+      if (dragKind === 'orbit') {
+        ctrl.spherical.theta -= dx * 0.007;
+        ctrl.spherical.phi = Math.max(0.08, Math.min(Math.PI / 2 - 0.04, ctrl.spherical.phi - dy * 0.007));
+        prevMousePos = { x: e.clientX, y: e.clientY };
+        updateCameraPos();
+        return;
+      }
+
+      if (dragKind === 'pan') {
+        const panSpeed = ctrl.spherical.radius * 0.0018;
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0;
+        forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+        ctrl.target.addScaledVector(right, -dx * panSpeed);
+        ctrl.target.addScaledVector(forward, dy * panSpeed);
+        prevMousePos = { x: e.clientX, y: e.clientY };
+        updateCameraPos();
+        return;
+      }
+
+      if (dragKind === 'moveXZ' && draggedGuid && onUpdateElementRef.current) {
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(getMouseNdc(e), camera);
+        const pt = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(dragPlane, pt)) {
+          pt.add(dragOffset);
+          // Snap po 50 mm (0.05 m)
+          const sx = Math.round(pt.x * 20) / 20;
+          const sz = Math.round(pt.z * 20) / 20;
+          onUpdateElementRef.current(draggedGuid, { x: sx, z: sz });
+        }
+        prevMousePos = { x: e.clientX, y: e.clientY };
+        return;
+      }
+
+      if (dragKind === 'moveY' && draggedGuid && onUpdateElementRef.current) {
+        const totalDy = dragStartMouse.y - e.clientY;
+        const nextY = Math.max(0.2, Math.round((dragStartElY + totalDy * 0.015) * 20) / 20);
+        onUpdateElementRef.current(draggedGuid, { y: nextY });
+        prevMousePos = { x: e.clientX, y: e.clientY };
+        return;
+      }
+
+      // Hover raycasting
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(getMouseNdc(e), camera);
+
+      const colHits = raycaster.intersectObjects(colGroup.children);
+      if (colHits.length > 0 && colHits[0].object.userData?.collisionId) {
+        setHoveredCollision(colHits[0].object.userData.collision);
         setHoveredElement(null);
         return;
       }
       setHoveredCollision(null);
 
-      // Kontrola prvků
-      const elemIntersects = raycaster.intersectObjects(modelGroup.children);
-      if (elemIntersects.length > 0 && elemIntersects[0].object.userData?.guid) {
-        setHoveredElement(elemIntersects[0].object.userData);
+      const elemHits = raycaster.intersectObjects(modelGroup.children, true);
+      const hitObj = elemHits.find((h) => h.object.userData?.guid || h.object.parent?.userData?.guid);
+      if (hitObj) {
+        setHoveredElement(hitObj.object.userData?.guid ? hitObj.object.userData : hitObj.object.parent.userData);
       } else {
         setHoveredElement(null);
       }
     };
 
-    const onMouseUp = () => { isDragging = false; };
+    const onMouseUp = () => {
+      dragKind = null;
+      draggedGuid = null;
+    };
+
     const onWheel = (e) => {
       e.preventDefault();
-      spherical.radius = Math.max(2, Math.min(30, spherical.radius + e.deltaY * 0.015));
+      ctrl.spherical.radius = Math.max(1.5, Math.min(90, ctrl.spherical.radius * (e.deltaY > 0 ? 1.12 : 0.89)));
       updateCameraPos();
     };
 
     const onClick = (e) => {
-      const rect = container.getBoundingClientRect();
-      const mouse = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
+      if (movedPx > 6) return;
       const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(mouse, camera);
+      raycaster.setFromCamera(getMouseNdc(e), camera);
 
-      // Priorita: kliknutí na kolizní marker
-      const colIntersects = raycaster.intersectObjects(colGroup.children);
-      if (colIntersects.length > 0 && colIntersects[0].object.userData?.collisionId) {
-        onSelectCollision(colIntersects[0].object.userData.collision);
+      const colHits = raycaster.intersectObjects(colGroup.children);
+      if (colHits.length > 0 && colHits[0].object.userData?.collisionId) {
+        onSelectCollisionRef.current?.(colHits[0].object.userData.collision);
         return;
       }
 
-      // Kliknutí na prvek
-      const elemIntersects = raycaster.intersectObjects(modelGroup.children);
-      if (elemIntersects.length > 0 && elemIntersects[0].object.userData?.guid) {
-        onSelectElement(elemIntersects[0].object.userData.guid);
+      const elemHits = raycaster.intersectObjects(modelGroup.children, true);
+      const hitObj = elemHits.find((h) => h.object.userData?.guid || h.object.parent?.userData?.guid);
+      if (hitObj) {
+        const data = hitObj.object.userData?.guid ? hitObj.object.userData : hitObj.object.parent.userData;
+        onSelectElementRef.current?.(data.guid);
       }
     };
 
+    container.addEventListener('contextmenu', onContextMenu);
     container.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
@@ -272,32 +459,27 @@ export function Ifc3DViewer({
     container.addEventListener('click', onClick);
 
     let animId;
-    let clock = new THREE.Clock();
-
+    const clock = new THREE.Clock();
     const animate = () => {
       animId = requestAnimationFrame(animate);
       const elapsed = clock.getElapsedTime();
-
-      // Rotace kamery
-      if (autoRotate && !isDragging) {
-        spherical.theta += 0.005;
+      if (autoRotateRef.current && !dragKind) {
+        ctrl.spherical.theta += 0.004;
         updateCameraPos();
       }
-
-      // Pulzování kolizních majáků
       colGroup.children.forEach((mesh) => {
         if (mesh.userData?.isBeacon) {
           const s = 1 + Math.sin(elapsed * 4) * 0.15;
           mesh.scale.set(s, s, s);
         }
       });
-
       renderer.render(scene, camera);
     };
     animate();
 
     const handleResize = () => {
-      const newW = container.clientWidth;
+      if (!container) return;
+      const newW = container.clientWidth || 800;
       camera.aspect = newW / heightPx;
       camera.updateProjectionMatrix();
       renderer.setSize(newW, heightPx);
@@ -306,6 +488,7 @@ export function Ifc3DViewer({
 
     return () => {
       cancelAnimationFrame(animId);
+      container.removeEventListener('contextmenu', onContextMenu);
       container.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
@@ -317,43 +500,55 @@ export function Ifc3DViewer({
       try { renderer.forceContextLoss?.(); } catch { /* ignore */ }
       renderer.domElement?.remove?.();
     };
-  }, [height, autoRotate]);
+  }, [height]);
 
-  // Vykreslení těles prvků
+  // Auto-fit při načtení nového podkladu nebo výrazné změně počtu prvků
+  const prevCountRef = useRef(0);
+  const prevUnderlayRef = useRef(null);
   useEffect(() => {
-    if (!groupRef.current) return;
+    const countChanged = Math.abs(processedElements.length - prevCountRef.current) > 1 || (prevCountRef.current === 0 && processedElements.length > 0);
+    const underlayChanged = underlayPlan?.planId !== prevUnderlayRef.current;
+    if (countChanged || underlayChanged) {
+      prevCountRef.current = processedElements.length;
+      prevUnderlayRef.current = underlayPlan?.planId || null;
+      fitCameraToScene();
+    }
+  }, [processedElements.length, underlayPlan?.planId, fitCameraToScene]);
+
+  // Vykreslení 3D prvků + osového gizma na vybraném prvku
+  useEffect(() => {
+    if (!groupRef.current || !gizmoGroupRef.current) return;
     const group = groupRef.current;
+    const gizmoGroup = gizmoGroupRef.current;
 
     while (group.children.length > 0) {
       const obj = group.children[0];
       disposeObject3D(obj);
       group.remove(obj);
     }
+    while (gizmoGroup.children.length > 0) {
+      const obj = gizmoGroup.children[0];
+      disposeObject3D(obj);
+      gizmoGroup.remove(obj);
+    }
     meshMapRef.current.clear();
 
     processedElements.forEach((el) => {
-      if (disciplineFilter !== 'ALL' && el.discipline !== disciplineFilter) return;
+      if (disciplineFilter !== 'ALL' && el.discipline !== disciplineFilter && el.discipline !== 'STRUKTURA') return;
 
       const isSelected = el.guid === selectedGuid;
       const baseColor = isSelected ? 0xe11d48 : (DISCIPLINE_COLORS[el.colorKey] || DISCIPLINE_COLORS.DEFAULT);
-
-      let geo;
-      if (el.isRound) {
-        geo = new THREE.CylinderGeometry(el.dimW / 2, el.dimW / 2, el.dimL, 16);
-        geo.rotateZ(Math.PI / 2);
-      } else {
-        geo = new THREE.BoxGeometry(el.dimL, el.dimH, el.dimW);
-      }
+      const geo = buildElementGeometry(el);
 
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
         roughness: 0.35,
-        metalness: 0.65,
+        metalness: 0.55,
         transparent: el.discipline === 'STRUKTURA',
-        opacity: el.discipline === 'STRUKTURA' ? 0.35 : 1,
-        wireframe: wireframe,
+        opacity: el.discipline === 'STRUKTURA' ? 0.32 : 1,
+        wireframe,
         emissive: isSelected ? 0xbe123c : 0x000000,
-        emissiveIntensity: isSelected ? 0.65 : 0.0
+        emissiveIntensity: isSelected ? 0.55 : 0.0
       });
 
       const mesh = new THREE.Mesh(geo, mat);
@@ -363,27 +558,44 @@ export function Ifc3DViewer({
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
+      // Vizuální odbočka u T-kusu
+      if (String(el.ductType || '').toUpperCase() === 'TEE') {
+        const branchGeo = el.isRound
+          ? new THREE.CylinderGeometry(el.dimW * 0.42, el.dimW * 0.42, Math.max(0.35, el.dimW * 1.1), 14)
+          : new THREE.BoxGeometry(el.dimW * 0.85, el.dimH * 0.85, Math.max(0.35, el.dimW * 1.1));
+        if (el.isRound) branchGeo.rotateX(Math.PI / 2);
+        const branchMesh = new THREE.Mesh(branchGeo, mat);
+        branchMesh.position.set(0, 0, Math.max(0.2, el.dimW * 0.55));
+        branchMesh.userData = el;
+        mesh.add(branchMesh);
+      }
+
       const edges = new THREE.EdgesGeometry(geo);
       const line = new THREE.LineSegments(
         edges,
-        new THREE.LineBasicMaterial({ color: isSelected ? 0xffffff : 0x1e293b, linewidth: 1 })
+        new THREE.LineBasicMaterial({ color: isSelected ? 0xffffff : 0x1e293b })
       );
       mesh.add(line);
 
       group.add(mesh);
       meshMapRef.current.set(el.guid, mesh);
+
+      // 3D osové gizmo kolem vybraného prvku (červená X, zelená Y, modrá Z)
+      if (isSelected) {
+        const axes = new THREE.AxesHelper(Math.max(1.2, el.dimL * 0.65));
+        axes.position.set(el.pos[0], el.pos[1], el.pos[2]);
+        gizmoGroup.add(axes);
+      }
     });
   }, [processedElements, selectedGuid, wireframe, disciplineFilter]);
 
-  // Vykreslení reálného 2D výkresu jako kalibrovaného podkladu ve 3D prostoru
+  // Vykreslení 2D podkladového plánu ve 3D
   useEffect(() => {
     if (!underlayGroupRef.current) return;
     const uGroup = underlayGroupRef.current;
     while (uGroup.children.length > 0) {
       const obj = uGroup.children[0];
-      obj.geometry?.dispose?.();
-      obj.material?.map?.dispose?.();
-      obj.material?.dispose?.();
+      disposeObject3D(obj);
       uGroup.remove(obj);
     }
     if (!showUnderlay || !underlayPlan?.dataUrl) return;
@@ -396,12 +608,13 @@ export function Ifc3DViewer({
         return;
       }
       texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = rendererRef.current?.capabilities?.getMaxAnisotropy?.() || 4;
       const geo = new THREE.PlaneGeometry(underlayPlan.widthM || 16, underlayPlan.depthM || 11);
       geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
         map: texture,
         transparent: true,
-        opacity: underlayPlan.opacity ?? 0.92,
+        opacity: underlayPlan.opacity ?? 0.94,
         side: THREE.DoubleSide
       });
       const plane = new THREE.Mesh(geo, mat);
@@ -411,21 +624,18 @@ export function Ifc3DViewer({
     return () => { disposed = true; };
   }, [underlayPlan, showUnderlay]);
 
-  // Vykreslení kolizních bodů ve 3D scéně
+  // Kolizní majáky
   useEffect(() => {
     if (!collisionGroupRef.current) return;
     const colGroup = collisionGroupRef.current;
-
     while (colGroup.children.length > 0) {
       const obj = colGroup.children[0];
       disposeObject3D(obj);
       colGroup.remove(obj);
     }
-
     if (!showCollisions) return;
 
-    collisions.forEach((c, idx) => {
-      // 3D souřadnice kolize
+    (collisions || []).forEach((c, idx) => {
       const coords = c.coordinates3d || {};
       const cx = coords.x != null ? Number(coords.x) : (idx % 4 - 1.5) * 2.2;
       const cy = coords.y != null ? Number(coords.y) : 1.8 + (idx % 2) * 0.6;
@@ -435,74 +645,117 @@ export function Ifc3DViewer({
       const colColor = isCritical ? 0xf43f5e : 0xf59e0b;
       const isSelected = c.id === selectedCollisionId;
 
-      // Maják kolize (osmistěn)
-      const beaconGeo = new THREE.OctahedronGeometry(0.35, 0);
-      const beaconMat = new THREE.MeshStandardMaterial({
-        color: colColor,
-        emissive: colColor,
-        emissiveIntensity: isSelected ? 0.9 : 0.5,
-        wireframe: false
-      });
-
-      const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
+      const beaconMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.35, 0),
+        new THREE.MeshStandardMaterial({ color: colColor, emissive: colColor, emissiveIntensity: isSelected ? 0.9 : 0.5 })
+      );
       beaconMesh.position.set(cx, cy, cz);
       beaconMesh.userData = { isBeacon: true, collisionId: c.id, collision: c };
 
-      // Paprsek k podlaze
-      const beamGeo = new THREE.CylinderGeometry(0.015, 0.015, cy, 8);
-      const beamMat = new THREE.MeshBasicMaterial({ color: colColor, transparent: true, opacity: 0.5 });
-      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+      const beamMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.015, cy, 8),
+        new THREE.MeshBasicMaterial({ color: colColor, transparent: true, opacity: 0.5 })
+      );
       beamMesh.position.set(cx, cy / 2, cz);
 
-      // Terč na podlaze
       const ringGeo = new THREE.RingGeometry(0.15, 0.35, 16);
       ringGeo.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({ color: colColor, side: THREE.DoubleSide });
-      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-      ringMesh.position.set(cx, 0.01, cz);
+      const ringMesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: colColor, side: THREE.DoubleSide }));
+      ringMesh.position.set(cx, 0.03, cz);
 
-      colGroup.add(beaconMesh);
-      colGroup.add(beamMesh);
-      colGroup.add(ringMesh);
+      colGroup.add(beaconMesh, beamMesh, ringMesh);
     });
   }, [collisions, showCollisions, selectedCollisionId]);
 
+  const nudge = (axis, deltaMm) => {
+    if (!selectedElement || !onUpdateElement) return;
+    const dM = deltaMm / 1000;
+    const cur = selectedElement.pos;
+    if (axis === 'x') onUpdateElement(selectedElement.guid, { x: Number((cur[0] + dM).toFixed(3)) });
+    if (axis === 'y') onUpdateElement(selectedElement.guid, { y: Math.max(0.2, Number((cur[1] + dM).toFixed(3))) });
+    if (axis === 'z') onUpdateElement(selectedElement.guid, { z: Number((cur[2] + dM).toFixed(3)) });
+  };
+
+  const rotateByDeg = (deg) => {
+    if (!selectedElement || !onUpdateElement) return;
+    const next = (Number(selectedElement.rotationY) || 0) + (deg * Math.PI) / 180;
+    onUpdateElement(selectedElement.guid, { rotationY: Number(next.toFixed(4)) });
+  };
+
   return (
     <div className="relative w-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 shadow-2xl">
-      {/* 3D Canvas */}
-      <div ref={mountRef} style={{ height }} className="w-full cursor-grab active:cursor-grabbing" />
+      <div
+        ref={mountRef}
+        style={{ height }}
+        className={`w-full ${interactionMode === 'orbit' ? 'cursor-grab active:cursor-grabbing' : 'cursor-move'}`}
+      />
 
-      {/* Ovládací lišta vlevo nahoře */}
-      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2 bg-slate-900/85 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/60 shadow-lg text-xs">
+      {/* Horní levá lišta: režim manipulace & pohled */}
+      <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5 bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700/60 shadow-lg text-xs">
         <span className="font-bold text-slate-200 flex items-center gap-1.5">
           <Box className="w-4 h-4 text-sky-400" />
-          Multi-3D Model ({processedElements.length})
+          3D ({processedElements.length})
         </span>
 
-        {collisions.length > 0 && (
-          <span className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-300 border border-rose-500/20 font-bold text-[11px]">
-            <AlertTriangle className="w-3 h-3 text-rose-400" />
-            {collisions.length} kolizí
-          </span>
+        <div className="h-4 w-px bg-slate-700 mx-0.5" />
+
+        {/* Režimy ovládání myší */}
+        <button
+          type="button"
+          onClick={() => setInteractionMode('orbit')}
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg font-bold ${interactionMode === 'orbit' ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+          title="Otáčet a posouvat kameru, klik vybírá prvek"
+        >
+          <RotateCw className="w-3.5 h-3.5" />
+          Kamera
+        </button>
+        {onUpdateElement && (
+          <>
+            <button
+              type="button"
+              onClick={() => setInteractionMode('moveXZ')}
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg font-bold ${interactionMode === 'moveXZ' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              title="Chyťte prvek myší a posouvejte ho v půdorysu (X/Z)"
+            >
+              <Move className="w-3.5 h-3.5" />
+              Posun X/Z
+            </button>
+            <button
+              type="button"
+              onClick={() => setInteractionMode('moveY')}
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg font-bold ${interactionMode === 'moveY' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              title="Chyťte prvek myší a táhněte nahoru/dolů pro změnu výšky Y"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              Výška Y
+            </button>
+          </>
         )}
 
-        <div className="h-4 w-px bg-slate-700 mx-1" />
+        <div className="h-4 w-px bg-slate-700 mx-0.5" />
 
         <button
-          onClick={() => setAutoRotate(!autoRotate)}
-          className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors font-medium ${
-            autoRotate ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-          }`}
+          type="button"
+          onClick={fitCameraToScene}
+          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 font-medium"
+          title="Vycentrovat kameru na trasy"
         >
-          <RotateCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin' : ''}`} />
-          Rotace
+          <Crosshair className="w-3.5 h-3.5 text-sky-400" />
+          Vycentrovat
         </button>
 
         <button
+          type="button"
+          onClick={() => setAutoRotate(!autoRotate)}
+          className={`px-2 py-1 rounded-lg font-medium ${autoRotate ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+        >
+          Auto-rotace
+        </button>
+
+        <button
+          type="button"
           onClick={() => setWireframe(!wireframe)}
-          className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors font-medium ${
-            wireframe ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-          }`}
+          className={`flex items-center gap-1 px-2 py-1 rounded-lg font-medium ${wireframe ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
         >
           <Layers className="w-3.5 h-3.5" />
           Drátový
@@ -510,34 +763,22 @@ export function Ifc3DViewer({
 
         {underlayPlan?.dataUrl && (
           <button
+            type="button"
             onClick={() => setShowUnderlay(!showUnderlay)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors font-medium ${
-              showUnderlay ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
+            className={`flex items-center gap-1 px-2 py-1 rounded-lg font-medium ${showUnderlay ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           >
             {showUnderlay ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
             2D Podklad
           </button>
         )}
-
-        {selectedGuid && onDeleteElement && (
-          <button
-            onClick={() => onDeleteElement(selectedGuid)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-900/40 hover:bg-rose-900/70 text-rose-300 border border-rose-700/60 transition-colors font-bold"
-            title="Smazat vybraný prvek z modelu"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Smazat prvek
-          </button>
-        )}
       </div>
 
       {/* Filtry profesí vpravo nahoře */}
-      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 bg-slate-900/85 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-700/60 shadow-lg text-xs">
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1 bg-slate-900/90 backdrop-blur-md px-2 py-1.5 rounded-xl border border-slate-700/60 shadow-lg text-xs">
         {[
           { id: 'ALL', label: 'Vše' },
           { id: 'VZT', label: 'VZT', icon: Wind, color: 'text-sky-400' },
-          { id: 'VODA', label: 'Voda / ZTI', icon: Droplet, color: 'text-blue-400' },
+          { id: 'VODA', label: 'Voda', icon: Droplet, color: 'text-blue-400' },
           { id: 'TOPENI', label: 'Topení', icon: Flame, color: 'text-orange-400' },
           { id: 'ELEKTRO', label: 'Elektro', icon: Zap, color: 'text-yellow-400' }
         ].map((prof) => {
@@ -545,11 +786,10 @@ export function Ifc3DViewer({
           return (
             <button
               key={prof.id}
+              type="button"
               onClick={() => setDisciplineFilter(prof.id)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium transition-all ${
-                disciplineFilter === prof.id
-                  ? 'bg-slate-800 text-white font-bold border border-slate-600 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg font-medium transition-all ${
+                disciplineFilter === prof.id ? 'bg-slate-800 text-white font-bold border border-slate-600' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {Icon && <Icon className={`w-3.5 h-3.5 ${prof.color}`} />}
@@ -559,51 +799,210 @@ export function Ifc3DViewer({
         })}
       </div>
 
-      {/* HUD Info: Detail prvku nebo kolize */}
-      {(hoveredCollision || hoveredElement || selectedGuid) && (
-        <div className="absolute bottom-3 left-3 z-10 max-w-sm bg-slate-900/95 backdrop-blur-md p-3.5 rounded-xl border border-slate-700 shadow-2xl text-xs text-slate-200 animate-fadeIn">
+      {/* Interaktivní AKČNÍ PANEL vybraného prvku / trasy (vpravo pod filtry) */}
+      {selectedElement && onUpdateElement && (
+        <div className="absolute top-16 right-3 z-20 w-72 max-h-[calc(100%-5.5rem)] overflow-y-auto rounded-2xl border border-sky-500/50 bg-slate-900/95 backdrop-blur-md p-3 shadow-2xl text-xs text-slate-200 space-y-2.5">
+          <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
+            <div className="min-w-0">
+              <p className="font-black text-sky-400 truncate">{selectedElement.name || selectedElement.guid}</p>
+              <p className="text-[10px] font-mono text-slate-400">
+                X:{selectedElement.pos[0].toFixed(2)}m • Y:{selectedElement.pos[1].toFixed(2)}m • Z:{selectedElement.pos[2].toFixed(2)}m • {Math.round(((Number(selectedElement.rotationY) || 0) * 180) / Math.PI)}°
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectElement(null)}
+              className="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Posun X / Y / Z + volba kroku */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase text-slate-400">Posun pozice</span>
+              <select
+                value={stepMm}
+                onChange={(e) => setStepMm(Number(e.target.value))}
+                className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] font-mono text-sky-300"
+              >
+                <option value={50}>krok 50 mm</option>
+                <option value={100}>krok 100 mm</option>
+                <option value={250}>krok 250 mm</option>
+                <option value={500}>krok 500 mm</option>
+                <option value={1000}>krok 1000 mm</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <button type="button" onClick={() => nudge('x', -stepMm)} className="rounded-lg bg-slate-800 hover:bg-slate-700 py-1 font-bold text-rose-300">← −X</button>
+              <button type="button" onClick={() => nudge('z', -stepMm)} className="rounded-lg bg-slate-800 hover:bg-slate-700 py-1 font-bold text-sky-300">↑ −Z</button>
+              <button type="button" onClick={() => nudge('x', stepMm)} className="rounded-lg bg-slate-800 hover:bg-slate-700 py-1 font-bold text-rose-300">+X →</button>
+              <button type="button" onClick={() => nudge('y', -stepMm)} className="rounded-lg bg-slate-800 hover:bg-slate-700 py-1 font-bold text-emerald-300">↓ −Y</button>
+              <button type="button" onClick={() => nudge('z', stepMm)} className="rounded-lg bg-slate-800 hover:bg-slate-700 py-1 font-bold text-sky-300">↓ +Z</button>
+              <button type="button" onClick={() => nudge('y', stepMm)} className="rounded-lg bg-slate-800 hover:bg-slate-700 py-1 font-bold text-emerald-300">↑ +Y</button>
+            </div>
+          </div>
+
+          {/* Rotace */}
+          <div className="space-y-1">
+            <span className="text-[10px] font-black uppercase text-slate-400">Otočení trasy</span>
+            <div className="grid grid-cols-4 gap-1">
+              {[-90, -45, 45, 90].map((deg) => (
+                <button
+                  key={deg}
+                  type="button"
+                  onClick={() => rotateByDeg(deg)}
+                  className="rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 py-1 font-mono font-bold text-amber-300"
+                >
+                  {deg > 0 ? `+${deg}°` : `${deg}°`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Rychlé parametry */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <label className="space-y-0.5 col-span-2">
+              <span className="text-[10px] text-slate-400">Typ prvku</span>
+              <select
+                value={selectedElement.ductType || 'STRAIGHT'}
+                onChange={(e) => onUpdateElement(selectedElement.guid, { ductType: e.target.value })}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white"
+              >
+                {DUCT_TYPE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            </label>
+            {selectedElement.isRound ? (
+              <label className="space-y-0.5">
+                <span className="text-[10px] text-slate-400">Průměr Ø (mm)</span>
+                <input
+                  type="number"
+                  step="10"
+                  min="50"
+                  value={selectedElement.diameterMm || 250}
+                  onChange={(e) => onUpdateElement(selectedElement.guid, { shape: 'ROUND', diameterMm: Number(e.target.value) })}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
+                />
+              </label>
+            ) : (
+              <>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-slate-400">Šířka A (mm)</span>
+                  <input
+                    type="number"
+                    step="50"
+                    min="50"
+                    value={selectedElement.widthMm || 500}
+                    onChange={(e) => onUpdateElement(selectedElement.guid, { widthMm: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-slate-400">Výška B (mm)</span>
+                  <input
+                    type="number"
+                    step="50"
+                    min="50"
+                    value={selectedElement.heightMm || 300}
+                    onChange={(e) => onUpdateElement(selectedElement.guid, { heightMm: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
+                  />
+                </label>
+              </>
+            )}
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-slate-400">Délka L (mm)</span>
+              <input
+                type="number"
+                step="100"
+                min="100"
+                value={selectedElement.lengthMm || 1500}
+                onChange={(e) => onUpdateElement(selectedElement.guid, { lengthMm: Number(e.target.value) })}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
+              />
+            </label>
+            <label className="space-y-0.5">
+              <span className="text-[10px] text-slate-400">Výška UK (mm)</span>
+              <input
+                type="number"
+                step="50"
+                value={selectedElement.ukMm ?? Math.round((selectedElement.pos[1] - selectedElement.dimH / 2) * 1000)}
+                onChange={(e) => onUpdateElement(selectedElement.guid, { ukMm: Number(e.target.value) })}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-white"
+              />
+            </label>
+          </div>
+
+          {/* Akce nad trasou */}
+          <div className="space-y-1.5 border-t border-slate-800 pt-2">
+            <span className="text-[10px] font-black uppercase text-slate-400">Akce nad trasou</span>
+            {onAddConnectedElement && (
+              <div className="grid grid-cols-3 gap-1">
+                <button type="button" onClick={() => onAddConnectedElement(selectedElement.guid, 'STRAIGHT')} className="rounded-lg bg-sky-700/80 hover:bg-sky-600 py-1 px-1 text-[10px] font-bold text-white">+ Trasa</button>
+                <button type="button" onClick={() => onAddConnectedElement(selectedElement.guid, 'ELBOW_90')} className="rounded-lg bg-amber-700/80 hover:bg-amber-600 py-1 px-1 text-[10px] font-bold text-white">+ Koleno</button>
+                <button type="button" onClick={() => onAddConnectedElement(selectedElement.guid, 'REDUCER')} className="rounded-lg bg-indigo-700/80 hover:bg-indigo-600 py-1 px-1 text-[10px] font-bold text-white">+ Redukce</button>
+              </div>
+            )}
+            <div className="flex flex-wrap gap-1.5">
+              {onDuplicateElement && (
+                <button
+                  type="button"
+                  onClick={() => onDuplicateElement(selectedElement.guid)}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 py-1.5 text-[11px] font-bold text-slate-200"
+                >
+                  <Copy className="w-3 h-3" /> Kopie
+                </button>
+              )}
+              {selectedElement.zoneId && onSaveElementToZone && (
+                <button
+                  type="button"
+                  disabled={savingZoneGuid === selectedElement.guid}
+                  onClick={() => onSaveElementToZone(selectedElement)}
+                  className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 py-1.5 text-[11px] font-black text-white disabled:opacity-50"
+                >
+                  <Save className="w-3 h-3" /> {savingZoneGuid === selectedElement.guid ? 'Ukládám…' : 'Uložit DB'}
+                </button>
+              )}
+              {onDeleteElement && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteElement(selectedElement.guid)}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-rose-700/60 bg-rose-950/60 hover:bg-rose-900/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-300"
+                  title="Smazat prvek"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HUD vlevo dole */}
+      {(hoveredCollision || hoveredElement) && (
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-xs bg-slate-900/95 backdrop-blur-md p-3 rounded-xl border border-slate-700 shadow-2xl text-xs text-slate-200">
           {hoveredCollision ? (
             <div>
-              <div className="flex items-center gap-2 text-rose-400 font-bold border-b border-slate-700 pb-1.5 mb-2">
-                <AlertTriangle className="w-4 h-4" />
-                <span>3D Kolize: {hoveredCollision.kind || 'Prostorový konflikt'}</span>
+              <div className="flex items-center gap-1.5 text-rose-400 font-bold mb-1">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>3D Kolize: {hoveredCollision.kind || 'Konflikt'}</span>
               </div>
-              <p className="text-slate-300 text-xs mb-1.5">{hoveredCollision.description || hoveredCollision.message || 'Konflikt tras v prostoru.'}</p>
-              <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-400 font-mono">
-                <div>Podlaží: <span className="text-white">{hoveredCollision.coordinates3d?.floor || '1.NP'}</span></div>
-                <div>Osa: <span className="text-white">{hoveredCollision.coordinates3d?.gridAxis || 'Osa B-2'}</span></div>
-              </div>
+              <p className="text-[11px] text-slate-300">{hoveredCollision.description || hoveredCollision.message}</p>
             </div>
           ) : (
-            (() => {
-              const el = hoveredElement || processedElements.find((e) => e.guid === selectedGuid);
-              if (!el) return null;
-              return (
-                <div>
-                  <div className="flex items-center justify-between border-b border-slate-700 pb-1.5 mb-2">
-                    <span className="font-bold text-sky-400 truncate max-w-[200px]">{el.name || el.ifcType}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
-                      {el.discipline}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-                    <div>Profese: <span className="text-slate-300 font-semibold">{el.discipline}</span></div>
-                    <div>Tvar: <span className="text-slate-300">{el.shape}</span></div>
-                    <div>Dimenze: <span className="text-slate-200 font-bold">{el.widthMm || el.diameterMm}×{el.heightMm || el.diameterMm} mm</span></div>
-                    <div>Délka: <span className="text-slate-200 font-bold">{el.lengthMm || 1500} mm</span></div>
-                    <div>Plocha: <span className="text-emerald-400 font-bold">{el.surfaceAreaM2 || 'auto'} m²</span></div>
-                    <div>Hmotnost: <span className="text-amber-400 font-bold">{el.weightKg || 'auto'} kg</span></div>
-                  </div>
-                </div>
-              );
-            })()
+            <div>
+              <p className="font-bold text-sky-400 truncate">{hoveredElement.name || hoveredElement.ifcType}</p>
+              <p className="text-[11px] font-mono text-slate-300">
+                {hoveredElement.isRound ? `Ø${hoveredElement.diameterMm}` : `${hoveredElement.widthMm}×${hoveredElement.heightMm}`} mm • L={hoveredElement.lengthMm} mm • UK +{hoveredElement.ukMm ?? Math.round((hoveredElement.pos[1] - hoveredElement.dimH / 2) * 1000)} mm
+              </p>
+            </div>
           )}
         </div>
       )}
 
-      {/* Nápověda ovládání */}
-      <div className="absolute bottom-3 right-3 z-10 bg-slate-900/75 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-slate-800 text-[10px] text-slate-400 pointer-events-none">
-        🖱️ Levé tl. rotace · Kolečko zoom · Klik na prvek/kolizi
+      <div className="absolute bottom-3 right-3 z-10 bg-slate-900/80 backdrop-blur-sm px-2.5 py-1 rounded-lg border border-slate-800 text-[10px] text-slate-400 pointer-events-none">
+        Levé: rotace / pohyb prvku • Pravé nebo Shift: posun kamery • Kolečko: zoom • Klik: úpravy
       </div>
     </div>
   );

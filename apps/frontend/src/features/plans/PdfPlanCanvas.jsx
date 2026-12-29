@@ -1,18 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { fileUrlToBlob, fileUrlToUint8Array } from './planDataUrl.js';
 
 /**
- * Vykreslí PDF výkres na canvas pomocí pdfjs-dist v6 (Uint8Array + min. worker).
- * Nabízí zoom, otevření v novém okně, stažení a automatický fallback na nativní PDF prohlížeč.
+ * Vektorový PDF renderer s HiDPI vykreslováním jen viditelného výřezu (viewport-cropped).
+ * Udržuje ostré písmo i na A0/A1 CAD výkresech při přiblížení až 1200 % bez přetečení RAM.
  */
 export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange, onMarkerClick, children }) {
-  const canvasRef = useRef(null);
   const containerRef = useRef(null);
+  const scrollRef = useRef(null);
+  const canvasRef = useRef(null);
+  const docRef = useRef(null);
+  const pageRef = useRef(null);
+  const renderTaskRef = useRef(null);
+  const dragRef = useRef(null);
+  const scrollTimerRef = useRef(null);
+
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [renderingTile, setRenderingTile] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [panMode, setPanMode] = useState(false);
   const [viewMode, setViewMode] = useState('canvas'); // 'canvas' | 'native'
+  const [baseSize, setBaseSize] = useState({ width: 0, height: 0 });
+  const [containerWidth, setContainerWidth] = useState(960);
+  const [tilePos, setTilePos] = useState({ left: 0, top: 0, width: 0, height: 0 });
 
   const blobUrl = useMemo(() => {
     if (!fileUrl) return '';
@@ -24,22 +36,31 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
     }
   }, [fileUrl]);
 
-  useEffect(() => {
-    return () => {
-      if (blobUrl && blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
-    };
+  useEffect(() => () => {
+    if (blobUrl && blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
   }, [blobUrl]);
 
+  // Sledování šířky kontejneru
   useEffect(() => {
-    if (viewMode !== 'canvas') {
+    const updateWidth = () => {
+      const w = scrollRef.current?.clientWidth || containerRef.current?.clientWidth || 960;
+      if (w > 200) setContainerWidth(w);
+    };
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
+
+  // 1) Načtení PDF dokumentu + stránky (jednou pro daný soubor a stranu)
+  useEffect(() => {
+    if (viewMode !== 'canvas' || !fileUrl) {
       setLoading(false);
       return;
     }
     let cancelled = false;
-    let renderTask = null;
     let loadingTask = null;
 
-    async function render() {
+    async function loadPage() {
       setLoading(true);
       setError('');
       try {
@@ -50,29 +71,21 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
 
         loadingTask = pdfjs.getDocument({ data: bytes.slice() });
         const doc = await loadingTask.promise;
-        if (cancelled) return;
+        if (cancelled) {
+          doc.destroy?.();
+          return;
+        }
+        docRef.current?.destroy?.();
+        docRef.current = doc;
         onPageCountChange?.(doc.numPages);
 
         const safePage = Math.min(Math.max(1, pageNumber || 1), doc.numPages);
         const page = await doc.getPage(safePage);
         if (cancelled) return;
+        pageRef.current = page;
 
-        const containerWidth = Math.max(320, containerRef.current?.clientWidth || 900);
-        const baseViewport = page.getViewport({ scale: 1 });
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const fitScale = (containerWidth / baseViewport.width) * zoom;
-        const viewport = page.getViewport({ scale: fitScale * dpr });
-
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const context = canvas.getContext('2d');
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        canvas.style.width = `${Math.round(baseViewport.width * fitScale)}px`;
-        canvas.style.height = `${Math.round(baseViewport.height * fitScale)}px`;
-
-        renderTask = page.render({ canvas, canvasContext: context, viewport });
-        await renderTask.promise;
+        const vp1 = page.getViewport({ scale: 1 });
+        setBaseSize({ width: vp1.width, height: vp1.height });
       } catch (err) {
         if (!cancelled) {
           setError(err?.message || 'PDF canvas renderer selhal — přepnuto na nativní PDF náhled.');
@@ -83,24 +96,123 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
       }
     }
 
-    render();
+    loadPage();
     return () => {
       cancelled = true;
-      renderTask?.cancel?.();
+      renderTaskRef.current?.cancel?.();
       loadingTask?.destroy?.();
     };
-  }, [fileUrl, pageNumber, zoom, viewMode, onPageCountChange]);
+  }, [fileUrl, pageNumber, viewMode, onPageCountChange]);
+
+  useEffect(() => () => {
+    renderTaskRef.current?.cancel?.();
+    docRef.current?.destroy?.();
+    docRef.current = null;
+    pageRef.current = null;
+  }, []);
+
+  const fitScale = baseSize.width > 0 ? (Math.max(320, containerWidth - 4) / baseSize.width) * zoom : 1;
+  const totalW = Math.max(1, Math.round(baseSize.width * fitScale));
+  const totalH = Math.max(1, Math.round(baseSize.height * fitScale));
+
+  // 2) HiDPI vektorové vykreslení pouze viditelného výřezu stránky
+  const renderVisibleTile = useCallback(async () => {
+    const page = pageRef.current;
+    const canvas = canvasRef.current;
+    const scroller = scrollRef.current;
+    if (!page || !canvas || !scroller || !baseSize.width || viewMode !== 'canvas') return;
+
+    try {
+      renderTaskRef.current?.cancel?.();
+    } catch { /* ignore */ }
+
+    const margin = 180;
+    const viewW = Math.max(320, scroller.clientWidth || containerWidth);
+    const viewH = Math.max(320, scroller.clientHeight || 740);
+    const left = Math.max(0, Math.floor(scroller.scrollLeft - margin));
+    const top = Math.max(0, Math.floor(scroller.scrollTop - margin));
+    const width = Math.max(1, Math.min(totalW - left, Math.ceil(viewW + margin * 2)));
+    const height = Math.max(1, Math.min(totalH - top, Math.ceil(viewH + margin * 2)));
+
+    // Ostré HiDPI rozlišení (strop 3200 px na jeden výřez = perfektní ostrost i při 1200% a nízká RAM)
+    const desiredDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const dpr = Math.max(1, Math.min(desiredDpr, 3200 / Math.max(width, height)));
+
+    setRenderingTile(true);
+    setTilePos({ left, top, width, height });
+
+    canvas.width = Math.max(1, Math.ceil(width * dpr));
+    canvas.height = Math.max(1, Math.ceil(height * dpr));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const viewport = page.getViewport({ scale: fitScale * dpr });
+    const task = page.render({
+      canvas,
+      canvasContext: ctx,
+      viewport,
+      transform: [1, 0, 0, 1, -left * dpr, -top * dpr]
+    });
+    renderTaskRef.current = task;
+
+    try {
+      await task.promise;
+    } catch (err) {
+      if (err?.name !== 'RenderingCancelledException') {
+        console.warn('PDF tile render:', err?.message || err);
+      }
+    } finally {
+      if (renderTaskRef.current === task) {
+        setRenderingTile(false);
+      }
+    }
+  }, [baseSize.width, containerWidth, fitScale, totalH, totalW, viewMode]);
+
+  useEffect(() => {
+    if (loading || !baseSize.width || viewMode !== 'canvas') return;
+    const id = requestAnimationFrame(() => renderVisibleTile());
+    return () => cancelAnimationFrame(id);
+  }, [loading, baseSize.width, viewMode, renderVisibleTile]);
+
+  function changeZoom(nextZoomRaw) {
+    const nextZoom = Math.max(0.5, Math.min(12, Number(nextZoomRaw.toFixed(2))));
+    const scroller = scrollRef.current;
+    if (!scroller || !totalW || !totalH) {
+      setZoom(nextZoom);
+      return;
+    }
+    // Zachovat střed aktuálního pohledu při zoomování
+    const ratioX = (scroller.scrollLeft + scroller.clientWidth / 2) / totalW;
+    const ratioY = (scroller.scrollTop + scroller.clientHeight / 2) / totalH;
+    const nextScale = (Math.max(320, containerWidth - 4) / Math.max(1, baseSize.width)) * nextZoom;
+    const nextW = baseSize.width * nextScale;
+    const nextH = baseSize.height * nextScale;
+    setZoom(nextZoom);
+    requestAnimationFrame(() => {
+      if (!scrollRef.current) return;
+      scrollRef.current.scrollLeft = Math.max(0, ratioX * nextW - scrollRef.current.clientWidth / 2);
+      scrollRef.current.scrollTop = Math.max(0, ratioY * nextH - scrollRef.current.clientHeight / 2);
+    });
+  }
+
+  function handleScroll() {
+    clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      renderVisibleTile();
+    }, 55);
+  }
 
   return (
     <div ref={containerRef} className="relative w-full space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950/90 px-3 py-2 text-xs">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setViewMode('canvas')}
             className={`rounded-lg px-2.5 py-1 font-bold ${viewMode === 'canvas' ? 'bg-blue-600 text-white' : 'border border-slate-700 text-slate-300'}`}
           >
-            Výkres + značky
+            Výkres + zóny
           </button>
           <button
             type="button"
@@ -112,10 +224,33 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
           {viewMode === 'canvas' && (
             <>
               <span className="mx-1 h-4 w-px bg-slate-800" />
-              <button type="button" onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200 hover:bg-slate-800">−</button>
-              <span className="min-w-[44px] text-center font-mono text-slate-300">{Math.round(zoom * 100)}%</span>
-              <button type="button" onClick={() => setZoom((z) => Math.min(6, Number((z + 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200 hover:bg-slate-800">+</button>
-              <button type="button" onClick={() => setZoom(1)} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800">100%</button>
+              <button
+                type="button"
+                onClick={() => changeZoom(zoom > 4 ? zoom - 1.5 : zoom > 2 ? zoom - 0.5 : zoom - 0.25)}
+                className="rounded-lg border border-slate-700 px-2.5 py-1 font-black text-slate-200 hover:bg-slate-800"
+              >
+                −
+              </button>
+              <span className="min-w-[52px] text-center font-mono font-bold text-sky-300">{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                onClick={() => changeZoom(zoom >= 4 ? zoom + 1.5 : zoom >= 2 ? zoom + 0.5 : zoom + 0.25)}
+                className="rounded-lg border border-slate-700 px-2.5 py-1 font-black text-slate-200 hover:bg-slate-800"
+              >
+                +
+              </button>
+              <button type="button" onClick={() => changeZoom(1)} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800">100%</button>
+              <button type="button" onClick={() => changeZoom(4)} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800">400%</button>
+              <button type="button" onClick={() => changeZoom(8)} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800">800%</button>
+              <span className="mx-1 h-4 w-px bg-slate-800" />
+              <button
+                type="button"
+                onClick={() => setPanMode((v) => !v)}
+                className={`rounded-lg px-2.5 py-1 font-bold ${panMode ? 'bg-amber-500 text-slate-950' : 'border border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+              >
+                {panMode ? 'Posun rukou ON' : 'Klik / Zóna'}
+              </button>
+              {renderingTile && <span className="text-[10px] text-sky-400">doostřuji…</span>}
             </>
           )}
         </div>
@@ -146,16 +281,57 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
           className="h-[720px] w-full rounded-2xl border border-slate-800 bg-white"
         />
       ) : (
-        <div className="relative max-h-[780px] overflow-auto rounded-2xl border border-slate-800 bg-slate-950">
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          onWheel={(e) => {
+            if (e.ctrlKey || e.metaKey) {
+              e.preventDefault();
+              const step = zoom >= 4 ? 1.5 : zoom >= 2 ? 0.5 : 0.25;
+              changeZoom(zoom + (e.deltaY < 0 ? step : -step));
+            }
+          }}
+          onMouseDown={(e) => {
+            if (!panMode && e.button !== 1) return;
+            const el = scrollRef.current;
+            if (!el) return;
+            dragRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+          }}
+          onMouseMove={(e) => {
+            const drag = dragRef.current;
+            const el = scrollRef.current;
+            if (!drag || !el) return;
+            el.scrollLeft = drag.left - (e.clientX - drag.x);
+            el.scrollTop = drag.top - (e.clientY - drag.y);
+          }}
+          onMouseUp={() => { dragRef.current = null; }}
+          onMouseLeave={() => { dragRef.current = null; }}
+          className={`relative max-h-[780px] overflow-auto rounded-2xl border border-slate-800 bg-slate-950 ${panMode ? 'cursor-grab active:cursor-grabbing' : ''}`}
+        >
           {loading && (
             <div className="flex min-h-[260px] items-center justify-center text-sm text-slate-400">
-              Vykresluji PDF výkres…
+              Načítám vektorové PDF…
             </div>
           )}
-          <div className={`relative inline-block cursor-crosshair ${loading ? 'opacity-0 h-0 overflow-hidden' : 'opacity-100'}`} onClick={onMarkerClick}>
-            <canvas ref={canvasRef} className="block bg-white" />
-            {children}
-          </div>
+          {!loading && baseSize.width > 0 && (
+            <div
+              className={`relative bg-white select-none ${panMode ? 'pointer-events-none' : 'cursor-crosshair'}`}
+              style={{ width: `${totalW}px`, height: `${totalH}px` }}
+              onClick={panMode ? undefined : onMarkerClick}
+            >
+              <canvas
+                ref={canvasRef}
+                className="pointer-events-none absolute block bg-white"
+                style={{
+                  left: `${tilePos.left}px`,
+                  top: `${tilePos.top}px`,
+                  width: `${tilePos.width}px`,
+                  height: `${tilePos.height}px`
+                }}
+              />
+              {children}
+            </div>
+          )}
         </div>
       )}
     </div>
