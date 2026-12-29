@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
+import { buildVztElementGroup, inferDuctType } from './vzt3dGeometry.js';
 import {
   Box,
   Layers,
@@ -19,6 +20,15 @@ import {
   Save,
   ArrowUpDown
 } from 'lucide-react';
+
+function findElementUserData(obj) {
+  let cur = obj;
+  while (cur) {
+    if (cur.userData?.guid) return cur.userData;
+    cur = cur.parent;
+  }
+  return null;
+}
 
 function disposeObject3D(root) {
   if (!root) return;
@@ -57,11 +67,13 @@ const DUCT_TYPE_OPTIONS = [
   { id: 'REDUCER', label: 'Redukce / Přechod' },
   { id: 'OFFSET', label: 'Etážka' },
   { id: 'DAMPER', label: 'Klapka (BSK/RKL)' },
-  { id: 'SILENCER', label: 'Tlumič (SD)' }
+  { id: 'SILENCER', label: 'Tlumič (SD)' },
+  { id: 'DIFFUSER', label: 'Výustka / Anemostat' },
+  { id: 'END_CAP', label: 'Koncové víko' }
 ];
 
 function buildElementGeometry(el) {
-  const dt = String(el.ductType || 'STRAIGHT').toUpperCase();
+  const dt = inferDuctType(el);
   const w = el.dimW;
   const h = el.dimH;
   const l = el.dimL;
@@ -184,6 +196,7 @@ export function Ifc3DViewer({
       return {
         ...el,
         discipline,
+        ductType: dt,
         colorKey,
         dimW: w,
         dimH: h,
@@ -323,8 +336,8 @@ export function Ifc3DViewer({
         const raycaster = new THREE.Raycaster();
         raycaster.setFromCamera(getMouseNdc(e), camera);
         const hits = raycaster.intersectObjects(modelGroup.children, true);
-        const hitMesh = hits.find((h) => h.object.userData?.guid || h.object.parent?.userData?.guid);
-        const hitData = hitMesh ? (hitMesh.object.userData?.guid ? hitMesh.object.userData : hitMesh.object.parent.userData) : null;
+        const hitMesh = hits.find((h) => findElementUserData(h.object));
+        const hitData = hitMesh ? findElementUserData(hitMesh.object) : null;
         if (hitData?.guid) {
           onSelectElementRef.current?.(hitData.guid);
           draggedGuid = hitData.guid;
@@ -413,9 +426,9 @@ export function Ifc3DViewer({
       setHoveredCollision(null);
 
       const elemHits = raycaster.intersectObjects(modelGroup.children, true);
-      const hitObj = elemHits.find((h) => h.object.userData?.guid || h.object.parent?.userData?.guid);
+      const hitObj = elemHits.find((h) => findElementUserData(h.object));
       if (hitObj) {
-        setHoveredElement(hitObj.object.userData?.guid ? hitObj.object.userData : hitObj.object.parent.userData);
+        setHoveredElement(findElementUserData(hitObj.object));
       } else {
         setHoveredElement(null);
       }
@@ -444,9 +457,9 @@ export function Ifc3DViewer({
       }
 
       const elemHits = raycaster.intersectObjects(modelGroup.children, true);
-      const hitObj = elemHits.find((h) => h.object.userData?.guid || h.object.parent?.userData?.guid);
+      const hitObj = elemHits.find((h) => findElementUserData(h.object));
       if (hitObj) {
-        const data = hitObj.object.userData?.guid ? hitObj.object.userData : hitObj.object.parent.userData;
+        const data = findElementUserData(hitObj.object);
         onSelectElementRef.current?.(data.guid);
       }
     };
@@ -538,47 +551,12 @@ export function Ifc3DViewer({
 
       const isSelected = el.guid === selectedGuid;
       const baseColor = isSelected ? 0xe11d48 : (DISCIPLINE_COLORS[el.colorKey] || DISCIPLINE_COLORS.DEFAULT);
-      const geo = buildElementGeometry(el);
+      const meshGroup = buildVztElementGroup(el, { baseColor, isSelected, wireframe });
+      meshGroup.position.set(el.pos[0], el.pos[1], el.pos[2]);
+      if (Number.isFinite(el.rotationY)) meshGroup.rotation.y = el.rotationY;
 
-      const mat = new THREE.MeshStandardMaterial({
-        color: baseColor,
-        roughness: 0.35,
-        metalness: 0.55,
-        transparent: el.discipline === 'STRUKTURA',
-        opacity: el.discipline === 'STRUKTURA' ? 0.32 : 1,
-        wireframe,
-        emissive: isSelected ? 0xbe123c : 0x000000,
-        emissiveIntensity: isSelected ? 0.55 : 0.0
-      });
-
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(el.pos[0], el.pos[1], el.pos[2]);
-      if (Number.isFinite(el.rotationY)) mesh.rotation.y = el.rotationY;
-      mesh.userData = el;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-
-      // Vizuální odbočka u T-kusu
-      if (String(el.ductType || '').toUpperCase() === 'TEE') {
-        const branchGeo = el.isRound
-          ? new THREE.CylinderGeometry(el.dimW * 0.42, el.dimW * 0.42, Math.max(0.35, el.dimW * 1.1), 14)
-          : new THREE.BoxGeometry(el.dimW * 0.85, el.dimH * 0.85, Math.max(0.35, el.dimW * 1.1));
-        if (el.isRound) branchGeo.rotateX(Math.PI / 2);
-        const branchMesh = new THREE.Mesh(branchGeo, mat);
-        branchMesh.position.set(0, 0, Math.max(0.2, el.dimW * 0.55));
-        branchMesh.userData = el;
-        mesh.add(branchMesh);
-      }
-
-      const edges = new THREE.EdgesGeometry(geo);
-      const line = new THREE.LineSegments(
-        edges,
-        new THREE.LineBasicMaterial({ color: isSelected ? 0xffffff : 0x1e293b })
-      );
-      mesh.add(line);
-
-      group.add(mesh);
-      meshMapRef.current.set(el.guid, mesh);
+      group.add(meshGroup);
+      meshMapRef.current.set(el.guid, meshGroup);
 
       // 3D osové gizmo kolem vybraného prvku (červená X, zelená Y, modrá Z)
       if (isSelected) {

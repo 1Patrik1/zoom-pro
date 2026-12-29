@@ -28,6 +28,14 @@ import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
 import { SharpCalibCanvas } from './SharpCalibCanvas.jsx';
 import { applyElementPatch, buildConnectedElement, buildDuplicatedElement } from './ifcElementActions.js';
+import { BUILTIN_OFFLINE_CSV_PRESETS, parseVztCsvTo3DElements } from './vztBomCsvImporter.js';
+import {
+  deleteOfflineScene,
+  listOfflineScenes,
+  loadActiveOfflineScene,
+  saveActiveOfflineScene,
+  saveNamedOfflineScene
+} from './ifcOfflineStore.js';
 import { buildPlanUnderlayTexture, calibratePlanUnderlay, convertPlanTo3D } from './plan2dTo3d.js';
 
 // Multi-profesní demonstrační prvky (VZT, Voda, Topení, Elektro)
@@ -158,6 +166,114 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, selectedProjectId]);
+
+  const [offlineScenes, setOfflineScenes] = useState(() => listOfflineScenes());
+  const [offlineSceneName, setOfflineSceneName] = useState('');
+  const [bomMountingNotes, setBomMountingNotes] = useState([]);
+  const [isOfflineNet, setIsOfflineNet] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
+
+  useEffect(() => {
+    const goOn = () => setIsOfflineNet(false);
+    const goOff = () => setIsOfflineNet(true);
+    window.addEventListener('online', goOn);
+    window.addEventListener('offline', goOff);
+    return () => {
+      window.removeEventListener('online', goOn);
+      window.removeEventListener('offline', goOff);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('zoompro:pending-plan-3d')) return;
+    } catch { /* ignore */ }
+    const cached = loadActiveOfflineScene();
+    if (cached?.elements?.length) {
+      setElements(cached.elements);
+      setBomMountingNotes(cached.mountingNotes || []);
+      setSelectedGuid(cached.elements[0]?.guid || null);
+      setMsg('Obnovena lokální offline 3D scéna „' + cached.name + '“ (' + cached.elements.length + ' prvků).');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (Array.isArray(elements) && elements.length > 0) {
+      saveActiveOfflineScene({
+        elements,
+        name: offlineSceneName || 'Aktivní 3D VZT model',
+        mountingNotes: bomMountingNotes
+      });
+    }
+  }, [elements, offlineSceneName, bomMountingNotes]);
+
+  async function handleImportBomCsvFiles(event) {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!files.length) return;
+    try {
+      const mergedElements = [];
+      const mergedNotes = [];
+      for (const file of files) {
+        const text = await file.text();
+        const res = parseVztCsvTo3DElements(text, { fileName: file.name });
+        const zShift = mergedElements.length ? 4.5 : 0;
+        res.elements.forEach((el) => {
+          mergedElements.push({ ...el, z: Number(((Number(el.z) || 0) + zShift).toFixed(3)) });
+        });
+        mergedNotes.push(...res.mountingNotes);
+      }
+      if (!mergedElements.length) {
+        setMsg('Ve vybraných CSV souborech nebyly nalezeny žádné VZT prvky.');
+        return;
+      }
+      const title = files.length === 1 ? files[0].name.replace(/\.csv$/i, '') : ('CSV sestava (' + files.length + ' souborů)');
+      setElements(mergedElements);
+      setBomMountingNotes(mergedNotes);
+      setSelectedGuid(mergedElements[0].guid);
+      setOfflineSceneName(title);
+      const nextLib = saveNamedOfflineScene({ name: title, elements: mergedElements, mountingNotes: mergedNotes });
+      setOfflineScenes(nextLib);
+      setMsg('Importováno ' + mergedElements.length + ' 3D VZT komponentů z ' + files.length + ' CSV a uloženo pro offline zobrazení.');
+    } catch (err) {
+      setMsg('Chyba CSV importu: ' + (err?.message || err));
+    }
+  }
+
+  function handleLoadBuiltinOfflinePreset(preset) {
+    try {
+      const res = parseVztCsvTo3DElements(preset.csv, { fileName: preset.name });
+      setElements(res.elements);
+      setBomMountingNotes(res.mountingNotes);
+      setSelectedGuid(res.elements[0]?.guid || null);
+      setOfflineSceneName(preset.name);
+      const nextLib = saveNamedOfflineScene({ id: preset.id, name: preset.name, elements: res.elements, mountingNotes: res.mountingNotes });
+      setOfflineScenes(nextLib);
+      setMsg('Načtena offline 3D sestava „' + preset.name + '“ (' + res.elements.length + ' komponentů).');
+    } catch (err) {
+      setMsg('Chyba načtení offline sestavy: ' + (err?.message || err));
+    }
+  }
+
+  function handleSaveCurrentOfflineScene() {
+    const label = (offlineSceneName || '').trim() || ('Offline VZT scéna (' + elements.length + ' ks)');
+    const nextLib = saveNamedOfflineScene({ name: label, elements, mountingNotes: bomMountingNotes });
+    setOfflineScenes(nextLib);
+    setMsg('3D scéna „' + label + '“ uložena do offline paměti aplikace (funguje bez internetu).');
+  }
+
+  function handleOpenOfflineScene(scene) {
+    if (!scene?.elements?.length) return;
+    setElements(scene.elements);
+    setBomMountingNotes(scene.mountingNotes || []);
+    setSelectedGuid(scene.elements[0]?.guid || null);
+    setOfflineSceneName(scene.name);
+    setMsg('Načtena uložená offline scéna „' + scene.name + '“ (' + scene.elements.length + ' prvků).');
+  }
+
+  function handleDeleteOfflineScene(id) {
+    setOfflineScenes(deleteOfflineScene(id));
+  }
 
   const [savingZoneGuid, setSavingZoneGuid] = useState('');
 
@@ -749,6 +865,87 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
           </p>
         </div>
       )}
+
+      {/* CSV VÝPIS MATERIÁLU -> 3D SESTAVA & OFFLINE KNIHOVNA */}
+      <div className="rounded-2xl border border-emerald-700/40 bg-slate-900/80 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-black text-emerald-400 flex items-center gap-2">
+              Import CSV výkazu / BOM do 3D + Offline režim
+              <span className={'rounded-full px-2 py-0.5 text-[10px] font-bold ' + (isOfflineNet ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40')}>
+                {isOfflineNet ? 'OFFLINE — lokální data aktivní' : 'Offline cache připravena'}
+              </span>
+            </h3>
+            <p className="text-xs text-slate-400">
+              Nahrajte 1 nebo více CSV souborů (výkaz z kalkulačky i 9-sloupcový BOM výpis) — automaticky sestaví 3D potrubí, kolena, T-kusy, přechody, klapky, tlumiče i výustky a uloží je pro offline prohlížení.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="cursor-pointer rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-2 text-xs font-black text-white shadow-lg shadow-emerald-600/20">
+              Načíst CSV výpis do 3D (1–N souborů)
+              <input type="file" accept=".csv,.txt" multiple onChange={handleImportBomCsvFiles} className="hidden" />
+            </label>
+            <input
+              type="text"
+              placeholder="Název offline scény…"
+              value={offlineSceneName}
+              onChange={(e) => setOfflineSceneName(e.target.value)}
+              className="w-44 rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+            />
+            <button
+              type="button"
+              onClick={handleSaveCurrentOfflineScene}
+              className="rounded-xl border border-sky-500/40 bg-sky-950/40 hover:bg-sky-900/50 px-3 py-2 text-xs font-bold text-sky-300"
+            >
+              Uložit offline
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[11px] font-bold uppercase text-slate-500">Offline sady:</span>
+          {BUILTIN_OFFLINE_CSV_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => handleLoadBuiltinOfflinePreset(preset)}
+              className="rounded-lg border border-sky-700/50 bg-sky-950/30 hover:bg-sky-900/50 px-2.5 py-1 text-[11px] font-bold text-sky-200"
+            >
+              {preset.name}
+            </button>
+          ))}
+          {offlineScenes.map((sc) => (
+            <div key={sc.id} className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px]">
+              <button
+                type="button"
+                onClick={() => handleOpenOfflineScene(sc)}
+                className="font-semibold text-emerald-300 hover:text-emerald-200"
+              >
+                {sc.name} ({sc.count})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteOfflineScene(sc.id)}
+                className="ml-1 text-slate-500 hover:text-rose-400"
+                title="Odstranit offline scénu"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {bomMountingNotes.length > 0 && (
+          <div className="flex flex-wrap gap-3 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-[11px] text-slate-300">
+            <span className="font-black uppercase text-amber-400">Montážní materiál z CSV:</span>
+            {bomMountingNotes.map((n, idx) => (
+              <span key={idx} className="font-mono">
+                {n.item}{n.qty ? ': ' + n.qty + ' ' + (n.unit || '') : ''}{n.pack ? ' (' + n.pack + ')' : ''}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* 3D INTERAKTIVNÍ VIEWER */}
       <Ifc3DViewer
