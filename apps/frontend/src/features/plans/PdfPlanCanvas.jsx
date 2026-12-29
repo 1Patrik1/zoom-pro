@@ -114,7 +114,7 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
               <span className="mx-1 h-4 w-px bg-slate-800" />
               <button type="button" onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200 hover:bg-slate-800">−</button>
               <span className="min-w-[44px] text-center font-mono text-slate-300">{Math.round(zoom * 100)}%</span>
-              <button type="button" onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200 hover:bg-slate-800">+</button>
+              <button type="button" onClick={() => setZoom((z) => Math.min(6, Number((z + 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200 hover:bg-slate-800">+</button>
               <button type="button" onClick={() => setZoom(1)} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800">100%</button>
             </>
           )}

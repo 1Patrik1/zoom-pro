@@ -4,6 +4,7 @@ import { PlanCanvas } from './PlanCanvas.jsx';
 import { PlanUploadForm } from './PlanUploadForm.jsx';
 import { DISCIPLINE_LABELS, FORMAT_LABELS, PLAN_DISCIPLINES } from './planFormat.js';
 import { fileToDataUrl } from './fileToDataUrl.js';
+import { extractVztSpecsFromPlanZone } from './planZoneExtractor.js';
 
 const SYSTEM_LABELS = {
   PRIVOD: 'Přívod (SUP)',
@@ -100,6 +101,9 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   const [draftPointA, setDraftPointA] = useState(null);
   const [zoneForm, setZoneForm] = useState(null);
   const [savingZone, setSavingZone] = useState(false);
+  const [autoSaveZone, setAutoSaveZone] = useState(true);
+  const [extractingZone, setExtractingZone] = useState(false);
+  const [lastExtractInfo, setLastExtractInfo] = useState(null);
 
   async function loadPlans() {
     setLoading(true);
@@ -216,23 +220,63 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
     if (toolMode === 'zone') {
       if (!draftPointA) {
         setDraftPointA({ positionX, positionY, pageNumber: clickPage });
-        setMessage('Bod A označen. Klikněte druhý roh (bod B) pro dokončení výřezu.');
+        setMessage('Bod A označen. Klikněte druhý roh (bod B) — výpis z označené zóny se vygeneruje automaticky.');
         return;
       }
-      const dx = Math.abs(positionX - draftPointA.positionX);
-      const dy = Math.abs(positionY - draftPointA.positionY);
-      const directionDeg = dy > dx ? 90 : 0;
       const coords = {
         x1: Math.min(draftPointA.positionX, positionX),
         y1: Math.min(draftPointA.positionY, positionY),
         x2: Math.max(draftPointA.positionX, positionX),
         y2: Math.max(draftPointA.positionY, positionY),
-        pageNumber: clickPage,
-        directionDeg
+        pageNumber: clickPage
       };
       setDraftPointA(null);
-      setZoneForm(makeEmptyZoneForm(zones.length + 1, coords));
-      setMessage('Zóna označena — doplňte VZT parametry a uložte výpis pro 3D převod.');
+      setExtractingZone(true);
+      setError('');
+      setMessage('Automaticky čtu označenou zónu (rozměry, systém, výšky, odstupy od stěn)…');
+      try {
+        const extracted = await extractVztSpecsFromPlanZone(selectedPlan, coords, {
+          nextIndex: zones.length + 1,
+          scaleDenom: 100
+        });
+        setLastExtractInfo({
+          method: extracted.method,
+          detectedCount: extracted.detectedCount,
+          rawTexts: extracted.rawTexts || []
+        });
+
+        if (autoSaveZone && extracted.items.length > 0) {
+          const createdList = [];
+          for (const item of extracted.items) {
+            const saved = await api.post(`plans/${selectedPlan.id}/zones`, token, item);
+            createdList.push(saved);
+          }
+          setZones((prev) => [...prev, ...createdList]);
+          setZoneForm(null);
+          setMessage(
+            `Automatický výpis (${extracted.method}): uloženo ${createdList.length} VZT položek z označené zóny (rozpoznáno ${extracted.detectedCount} rozměrů potrubí). Připraveno pro 3D.`
+          );
+        } else if (extracted.items.length > 0) {
+          const first = extracted.items[0];
+          setZoneForm({
+            id: null,
+            ...first,
+            widthMm: first.widthMm ?? 500,
+            heightMm: first.heightMm ?? 300,
+            diameterMm: first.diameterMm ?? 315,
+            distWallLeftMm: first.distWallLeftMm ?? '',
+            distWallRightMm: first.distWallRightMm ?? '',
+            distWallBackMm: first.distWallBackMm ?? '',
+            distWallFrontMm: first.distWallFrontMm ?? ''
+          });
+          setMessage(`Automatický výpis (${extracted.method}) předvyplněn — zkontrolujte a uložte.`);
+        }
+      } catch (err) {
+        setError(`Automatický výpis zóny selhal: ${err?.message || err}`);
+        setZoneForm(makeEmptyZoneForm(zones.length + 1, coords));
+      } finally {
+        setExtractingZone(false);
+      }
       return;
     }
 
@@ -457,6 +501,22 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                   >
                     Přidat textovou značku (!)
                   </button>
+                  {toolMode === 'zone' && (
+                    <label className="flex items-center gap-1.5 rounded-xl border border-emerald-700/50 bg-emerald-950/30 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoSaveZone}
+                        onChange={(e) => setAutoSaveZone(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      Automatický výpis & uložení
+                    </label>
+                  )}
+                  {extractingZone && (
+                    <span className="rounded-xl bg-sky-600/20 border border-sky-500/40 px-2.5 py-1 text-[11px] font-bold text-sky-300 animate-pulse">
+                      Čtu zónu…
+                    </span>
+                  )}
                   {draftPointA && (
                     <button
                       type="button"
@@ -493,6 +553,18 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                 onPageCountChange={setPageCount}
                 onCanvasClick={handleCanvasClick}
               />
+
+              {lastExtractInfo && (
+                <div className="rounded-2xl border border-sky-800/60 bg-slate-950/90 px-3 py-2 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-black text-sky-400">Auto-výpis ({lastExtractInfo.method}):</span>{' '}
+                    {lastExtractInfo.rawTexts.length > 0
+                      ? <span>Přečteno ze zóny: <span className="font-mono text-slate-200">{lastExtractInfo.rawTexts.slice(0, 10).join(' • ')}</span></span>
+                      : <span className="text-amber-300">V označeném obdélníku nebyl text — přibližte výkres a označte přesně oblast s kótou potrubí.</span>}
+                  </div>
+                  <button type="button" onClick={() => setLastExtractInfo(null)} className="text-[11px] text-slate-400 hover:text-white">✕</button>
+                </div>
+              )}
 
               {/* Formulář VZT výpisu pro označenou pozici */}
               {zoneForm && (

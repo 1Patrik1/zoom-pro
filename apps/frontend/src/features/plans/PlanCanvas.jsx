@@ -109,7 +109,7 @@ export function PlanCanvas({
           <div className="flex items-center gap-1.5">
             <button type="button" onClick={() => setImgZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200">−</button>
             <span className="min-w-[44px] text-center font-mono text-slate-300">{Math.round(imgZoom * 100)}%</span>
-            <button type="button" onClick={() => setImgZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200">+</button>
+            <button type="button" onClick={() => setImgZoom((z) => Math.min(6, Number((z + 0.25).toFixed(2))))} className="rounded-lg border border-slate-700 px-2 py-1 font-bold text-slate-200">+</button>
             <button type="button" onClick={() => setImgZoom(1)} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300">100%</button>
           </div>
           <div className="flex items-center gap-2">

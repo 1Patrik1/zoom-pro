@@ -61,6 +61,10 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
   const [calibPtA, setCalibPtA] = useState(null);
   const [calibPtB, setCalibPtB] = useState(null);
   const [calibLengthM, setCalibLengthM] = useState('6');
+  const [calibZoom, setCalibZoom] = useState(1);
+  const [calibPanMode, setCalibPanMode] = useState(false);
+  const calibScrollRef = useRef(null);
+  const calibDragRef = useRef(null);
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertDiscipline, setConvertDiscipline] = useState('VZT');
   const [convertScale, setConvertScale] = useState('100');
@@ -572,7 +576,7 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
             <div>
               <h3 className="text-sm font-bold text-white">Dvoubodová kalibrace měřítka podkladu (A–B)</h3>
               <p className="text-xs text-slate-400">
-                Klikněte dva body na výkresu a zadejte jejich reálnou vzdálenost v metrech. Aktuální podklad: {underlayPlan.widthM}×{underlayPlan.depthM} m.
+                Přibližte si kótu (ZOOM vpravo nebo Ctrl + kolečko), klikněte body A a B a zadejte reálnou vzdálenost. Podklad: {underlayPlan.widthM}×{underlayPlan.depthM} m.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -605,39 +609,138 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
             </div>
           </div>
 
-          <div className="relative inline-block max-w-full overflow-auto rounded-xl border border-slate-700 bg-slate-950">
-            <img
-              src={underlayPlan.dataUrl}
-              alt="Podklad výkresu pro kalibraci měřítka"
-              onClick={handleCalibrationClick}
-              className="block max-h-[360px] w-auto cursor-crosshair select-none"
-            />
-            <svg
-              className="pointer-events-none absolute inset-0 h-full w-full"
-              viewBox={`0 0 ${underlayPlan.pixelWidth || 1000} ${underlayPlan.pixelHeight || 700}`}
-              preserveAspectRatio="none"
+          <div className="flex gap-3 items-stretch">
+            {/* Scrollovatelný a zoomovatelný výkres */}
+            <div
+              ref={calibScrollRef}
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  const delta = e.deltaY < 0 ? 0.5 : -0.5;
+                  setCalibZoom((z) => Math.max(1, Math.min(8, Number((z + delta).toFixed(2)))));
+                }
+              }}
+              onMouseDown={(e) => {
+                if (!calibPanMode && e.button !== 1) return;
+                const el = calibScrollRef.current;
+                if (!el) return;
+                calibDragRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+              }}
+              onMouseMove={(e) => {
+                const drag = calibDragRef.current;
+                const el = calibScrollRef.current;
+                if (!drag || !el) return;
+                el.scrollLeft = drag.left - (e.clientX - drag.x);
+                el.scrollTop = drag.top - (e.clientY - drag.y);
+              }}
+              onMouseUp={() => { calibDragRef.current = null; }}
+              onMouseLeave={() => { calibDragRef.current = null; }}
+              className={`relative flex-1 max-h-[65vh] overflow-auto rounded-xl border border-slate-700 bg-slate-950 ${calibPanMode ? 'cursor-grab active:cursor-grabbing' : ''}`}
             >
-              {calibPtA && calibPtB && (
-                <line
-                  x1={calibPtA.x}
-                  y1={calibPtA.y}
-                  x2={calibPtB.x}
-                  y2={calibPtB.y}
-                  stroke="#fb7185"
-                  strokeWidth="4"
-                  strokeDasharray="10 8"
+              <div
+                className={`relative inline-block select-none ${calibPanMode ? 'pointer-events-none' : 'cursor-crosshair'}`}
+                style={{ width: `${Math.round(calibZoom * 100)}%` }}
+                onClick={(e) => {
+                  if (calibPanMode) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (!rect.width || !rect.height) return;
+                  const pxW = Number(underlayPlan.pixelWidth) || rect.width;
+                  const pxH = Number(underlayPlan.pixelHeight) || rect.height;
+                  const pt = {
+                    x: Math.max(0, Math.min(pxW, Math.round(((e.clientX - rect.left) / rect.width) * pxW))),
+                    y: Math.max(0, Math.min(pxH, Math.round(((e.clientY - rect.top) / rect.height) * pxH)))
+                  };
+                  if (!calibPtA || (calibPtA && calibPtB)) {
+                    setCalibPtA(pt);
+                    setCalibPtB(null);
+                  } else {
+                    setCalibPtB(pt);
+                  }
+                }}
+              >
+                <img
+                  src={underlayPlan.dataUrl}
+                  alt="Kalibrace podkladu"
+                  draggable={false}
+                  className="block w-full h-auto bg-white"
                 />
-              )}
-              {calibPtA && <circle cx={calibPtA.x} cy={calibPtA.y} r="10" fill="#fb7185" />}
-              {calibPtB && <circle cx={calibPtB.x} cy={calibPtB.y} r="10" fill="#38bdf8" />}
-            </svg>
+                {calibPtA && calibPtB && underlayPlan.pixelWidth > 0 && underlayPlan.pixelHeight > 0 && (
+                  <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${underlayPlan.pixelWidth} ${underlayPlan.pixelHeight}`} preserveAspectRatio="none">
+                    <line
+                      x1={calibPtA.x}
+                      y1={calibPtA.y}
+                      x2={calibPtB.x}
+                      y2={calibPtB.y}
+                      stroke="#f59e0b"
+                      strokeWidth={Math.max(2, underlayPlan.pixelWidth / 400)}
+                      strokeDasharray="10 6"
+                    />
+                  </svg>
+                )}
+                {calibPtA && underlayPlan.pixelWidth > 0 && (
+                  <div
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center h-6 w-6 rounded-full border-2 border-white bg-sky-600 text-[11px] font-black text-white shadow-lg"
+                    style={{ left: `${(calibPtA.x / underlayPlan.pixelWidth) * 100}%`, top: `${(calibPtA.y / underlayPlan.pixelHeight) * 100}%` }}
+                  >
+                    A
+                  </div>
+                )}
+                {calibPtB && underlayPlan.pixelWidth > 0 && (
+                  <div
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center h-6 w-6 rounded-full border-2 border-white bg-amber-500 text-[11px] font-black text-slate-950 shadow-lg"
+                    style={{ left: `${(calibPtB.x / underlayPlan.pixelWidth) * 100}%`, top: `${(calibPtB.y / underlayPlan.pixelHeight) * 100}%` }}
+                  >
+                    B
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Pravá ZOOM & PAN lišta */}
+            <div className="flex w-16 shrink-0 flex-col items-center justify-start gap-2 rounded-xl border border-sky-500/40 bg-slate-950 p-2 text-xs">
+              <span className="text-[10px] font-black uppercase tracking-wider text-sky-400">ZOOM</span>
+              <button
+                type="button"
+                title="Přiblížit"
+                onClick={() => setCalibZoom((z) => Math.min(8, Number((z + (z >= 2 ? 1 : 0.5)).toFixed(2))))}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-lg font-black text-white hover:border-sky-500 hover:bg-sky-600/20"
+              >
+                +
+              </button>
+              <span className="font-mono text-[11px] font-bold text-sky-300">{Math.round(calibZoom * 100)}%</span>
+              <button
+                type="button"
+                title="Oddálit"
+                onClick={() => setCalibZoom((z) => Math.max(1, Number((z - (z > 2 ? 1 : 0.5)).toFixed(2))))}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-lg font-black text-white hover:border-sky-500 hover:bg-sky-600/20"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => setCalibZoom(1)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 py-1 text-[10px] font-bold text-slate-300 hover:bg-slate-800"
+              >
+                100%
+              </button>
+              <div className="my-1 h-px w-full bg-slate-800" />
+              <button
+                type="button"
+                title="Přepnout posun výkresu / klikání bodů A–B"
+                onClick={() => setCalibPanMode((v) => !v)}
+                className={`w-full rounded-lg border py-1.5 px-1 text-[10px] font-black leading-tight ${calibPanMode ? 'border-amber-400 bg-amber-500 text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}`}
+              >
+                {calibPanMode ? 'Posun ON' : 'Body A–B'}
+              </button>
+            </div>
           </div>
+
           <p className="text-xs font-mono text-slate-400">
             {!calibPtA
-              ? 'Krok 1: klikněte bod A na výkresu.'
+              ? 'Krok 1: Přibližte výkres a klikněte bod A na kótě.'
               : !calibPtB
-                ? `Bod A nastaven (${Math.round(calibPtA.x)}, ${Math.round(calibPtA.y)} px) — klikněte bod B.`
-                : `Úsek A–B = ${Math.round(Math.hypot(calibPtB.x - calibPtA.x, calibPtB.y - calibPtA.y))} px → zadejte reálnou délku a potvrďte.`}
+                ? `Bod A (${calibPtA.x}, ${calibPtA.y} px) uložen. Krok 2: klikněte bod B.`
+                : `Body A (${calibPtA.x}, ${calibPtA.y}) → B (${calibPtB.x}, ${calibPtB.y}) px připraveny — potvrďte měřítko.`}
           </p>
         </div>
       )}
