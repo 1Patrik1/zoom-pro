@@ -28,6 +28,8 @@ import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
 import { SharpCalibCanvas } from './SharpCalibCanvas.jsx';
 import { applyElementPatch, buildConnectedElement, buildDuplicatedElement } from './ifcElementActions.js';
+import { buildAutoTransitionBetween } from './vztPorts.js';
+import { consumePending3DFromCalculator, sendElementsToCalculator } from '../vzt/vztBridge.js';
 import { BUILTIN_OFFLINE_CSV_PRESETS, parseVztCsvTo3DElements } from './vztBomCsvImporter.js';
 import {
   deleteOfflineScene,
@@ -187,6 +189,21 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
     try {
       if (sessionStorage.getItem('zoompro:pending-plan-3d')) return;
     } catch { /* ignore */ }
+    const fromCalc = consumePending3DFromCalculator();
+    if (fromCalc?.elements?.length) {
+      if (fromCalc.mode === 'replace') {
+        setElements(fromCalc.elements);
+      } else {
+        setElements((prev) => {
+          const offsetX = prev.length ? (prev.length % 4) * 1.4 : 0;
+          const shifted = fromCalc.elements.map((item, i) => ({ ...item, x: Number(((Number(item.x) || 0) + offsetX + i * 1.8).toFixed(3)) }));
+          return [...prev, ...shifted];
+        });
+      }
+      setSelectedGuid(fromCalc.elements[0]?.guid || null);
+      setMsg('Načteno ' + fromCalc.elements.length + ' prvků přímo z Kalkulačky (' + (fromCalc.title || 'engineering-core') + ').');
+      return;
+    }
     const cached = loadActiveOfflineScene();
     if (cached?.elements?.length) {
       setElements(cached.elements);
@@ -290,6 +307,31 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
       setMsg(`Připojen prvek „${next.name}“ na konec vybrané trasy.`);
       return [...prev, next];
     });
+  }
+
+  function handleInsert3DTransition(movingGuid, snapInfo) {
+    setElements((prev) => {
+      const moving = prev.find((e) => e.guid === movingGuid);
+      if (!moving) return prev;
+      const res = buildAutoTransitionBetween(moving, snapInfo, prev.length + 1);
+      if (!res) return prev;
+      setSelectedGuid(res.reducer.guid);
+      setMsg('Vložen automatický přechod „' + res.reducer.name + '“ mezi nesourodé příruby.');
+      return [
+        ...prev.map((e) => (e.guid === movingGuid ? applyElementPatch(e, res.shiftedPatch) : e)),
+        res.reducer
+      ];
+    });
+  }
+
+  function handleSend3DToCalculator() {
+    if (!elements.length) return;
+    sendElementsToCalculator(elements, {
+      source: '3D BIM / IFC',
+      title: offlineSceneName || 'Aktivní 3D VZT model',
+      flowM3h: 2500
+    });
+    onNavigateTab('kalkulacka');
   }
 
   function handleDuplicate3DElement(sourceGuid) {
@@ -899,6 +941,13 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
             >
               Uložit offline
             </button>
+            <button
+              type="button"
+              onClick={handleSend3DToCalculator}
+              className="rounded-xl bg-sky-600 hover:bg-sky-500 px-3 py-2 text-xs font-black text-white shadow-lg shadow-sky-600/20"
+            >
+              Přepočítat v Kalkulačce (DIN + Δp)
+            </button>
           </div>
         </div>
 
@@ -961,6 +1010,7 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
         onAddConnectedElement={handleAddConnected3DElement}
         onDuplicateElement={handleDuplicate3DElement}
         onSaveElementToZone={handleSaveElementToZone}
+        onInsertTransition={handleInsert3DTransition}
         savingZoneGuid={savingZoneGuid}
         showCollisions={showCollisions}
         height="540px"

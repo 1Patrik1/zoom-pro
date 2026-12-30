@@ -6,6 +6,7 @@ import { DISCIPLINE_LABELS, FORMAT_LABELS, PLAN_DISCIPLINES } from './planFormat
 import { fileToDataUrl } from './fileToDataUrl.js';
 import { extractVztSpecsFromPlanZone } from './planZoneExtractor.js';
 import { buildPlanZoneBom, bomToCsv, DUCT_TYPE_LABELS, SYSTEM_LABELS } from './planZoneBom.js';
+import { planZonesToRouteElements, sendElementsToCalculator } from '../vzt/vztBridge.js';
 
 function makeEmptyZoneForm(nextIndex = 1, coords = null) {
   return {
@@ -196,6 +197,16 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
       sessionStorage.setItem('zoompro:scenes3d:selected', 'bim');
     } catch { /* ignore storage quota */ }
     onNavigateTab('scenes-3d');
+  }
+
+  function handleSendZonesToCalculator() {
+    if (!zones.length) return;
+    sendElementsToCalculator(planZonesToRouteElements(zones), {
+      source: 'Výkresy (2D zóny)',
+      title: selectedPlan?.title || 'Označené zóny výkresu',
+      flowM3h: 2500
+    });
+    onNavigateTab('kalkulacka');
   }
 
   function handleExportBomCsv() {
@@ -753,6 +764,13 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                           className="rounded-xl border border-emerald-700/60 bg-emerald-950/40 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-900/50"
                         >
                           Export výpisu (CSV / Excel)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSendZonesToCalculator}
+                          className="rounded-xl border border-amber-600/60 bg-amber-950/40 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-900/50"
+                        >
+                          Přepočítat v Kalkulačce (DIN + Δp)
                         </button>
                         {selectedPlan.format !== 'DWG' && (
                           <button

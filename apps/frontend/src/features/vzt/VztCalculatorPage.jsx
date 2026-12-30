@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { VztRouteAuditPanel } from './VztRouteAuditPanel.jsx';
+import { convertCalculatorFormTo3DElement, sendCalculatorItemsTo3D } from './vztBridge.js';
 import {
   MEDIUM_PRESETS,
   buildSavePayload,
@@ -158,6 +160,12 @@ export function VztCalculatorPage({ db, onCreate, onNavigateTab = () => {} }) {
     }
   }
 
+  function handleSendComponentTo3D() {
+    const el = convertCalculatorFormTo3DElement(componentForm, componentMetrics, 1);
+    sendCalculatorItemsTo3D([el], { mode: 'append', title: el.name });
+    onNavigateTab('scenes-3d');
+  }
+
   function saveEngineeringPlan(visibleLayers) {
     try {
       localStorage.setItem(storageKey, JSON.stringify({ rooms, buildingType, outdoorWinterC, indoorC, layers: visibleLayers, savedAt: new Date().toISOString() }));
@@ -171,6 +179,7 @@ export function VztCalculatorPage({ db, onCreate, onNavigateTab = () => {} }) {
 
   return (
     <div className="space-y-6">
+      <VztRouteAuditPanel onNavigateTab={onNavigateTab} />
       <section className="grid gap-4 md:grid-cols-3">
         <StatCard title="Uložené komponenty" value={(db.components || []).length} tone="text-white" />
         <StatCard title="Doporučená rychlost" value={MEDIUM_PRESETS[componentForm.medium].recommendedVelocity} tone="text-blue-400" compact />
@@ -271,6 +280,9 @@ export function VztCalculatorPage({ db, onCreate, onNavigateTab = () => {} }) {
 
             <button onClick={handleSaveComponent} className="w-full rounded-2xl bg-sky-600 hover:bg-sky-500 transition-colors px-4 py-3 text-sm font-black uppercase text-white shadow-lg shadow-sky-600/20">
               Uložit tvarovku do soupisky
+            </button>
+            <button type="button" onClick={handleSendComponentTo3D} className="mt-2 w-full rounded-2xl border border-emerald-500/50 bg-emerald-600/20 hover:bg-emerald-600/35 transition-colors px-4 py-2.5 text-xs font-black uppercase text-emerald-300">
+              Odeslat komponentu přímo do 3D BIM
             </button>
           </div>
 

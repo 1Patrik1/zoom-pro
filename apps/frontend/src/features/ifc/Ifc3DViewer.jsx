@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
 import { buildVztElementGroup, inferDuctType } from './vzt3dGeometry.js';
+import { computeHangerGeometry, findNearestSnapTarget, getElementPorts } from './vztPorts.js';
 import {
   Box,
   Layers,
@@ -111,6 +112,7 @@ export function Ifc3DViewer({
   onAddConnectedElement = null,
   onDuplicateElement = null,
   onSaveElementToZone = null,
+  onInsertTransition = null,
   savingZoneGuid = '',
   showCollisions = true,
   underlayPlan = null,
@@ -137,6 +139,9 @@ export function Ifc3DViewer({
   const [disciplineFilter, setDisciplineFilter] = useState('ALL');
   const [interactionMode, setInteractionMode] = useState('orbit'); // 'orbit' | 'moveXZ' | 'moveY'
   const [stepMm, setStepMm] = useState(250);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [showHangers, setShowHangers] = useState(true);
+  const [lastSnapInfo, setLastSnapInfo] = useState(null);
   const [hoveredElement, setHoveredElement] = useState(null);
   const [hoveredCollision, setHoveredCollision] = useState(null);
 
@@ -148,6 +153,8 @@ export function Ifc3DViewer({
   const onSelectCollisionRef = useRef(onSelectCollision);
   const onUpdateElementRef = useRef(onUpdateElement);
   const elementsRef = useRef(elements);
+  const snapEnabledRef = useRef(snapEnabled);
+  snapEnabledRef.current = snapEnabled;
 
   autoRotateRef.current = autoRotate;
   modeRef.current = interactionMode;
@@ -396,10 +403,23 @@ export function Ifc3DViewer({
         const pt = new THREE.Vector3();
         if (raycaster.ray.intersectPlane(dragPlane, pt)) {
           pt.add(dragOffset);
-          // Snap po 50 mm (0.05 m)
           const sx = Math.round(pt.x * 20) / 20;
           const sz = Math.round(pt.z * 20) / 20;
-          onUpdateElementRef.current(draggedGuid, { x: sx, z: sz });
+          let patch = { x: sx, z: sz };
+          if (snapEnabledRef.current) {
+            const curEl = elementsRef.current.find((item) => item.guid === draggedGuid);
+            if (curEl) {
+              const candidate = { ...curEl, x: sx, z: sz };
+              const snap = findNearestSnapTarget(candidate, elementsRef.current, { maxDistanceM: 0.75 });
+              if (snap) {
+                patch = snap.snappedPatch;
+                setLastSnapInfo({ ...snap, movingGuid: draggedGuid });
+              } else {
+                setLastSnapInfo((prev) => (prev?.movingGuid === draggedGuid ? null : prev));
+              }
+            }
+          }
+          onUpdateElementRef.current(draggedGuid, patch);
         }
         prevMousePos = { x: e.clientX, y: e.clientY };
         return;
@@ -558,14 +578,67 @@ export function Ifc3DViewer({
       group.add(meshGroup);
       meshMapRef.current.set(el.guid, meshGroup);
 
-      // 3D osové gizmo kolem vybraného prvku (červená X, zelená Y, modrá Z)
+      // 3D osové gizmo + připojovací porty + závěsy ke stropu kolem vybraného prvku
       if (isSelected) {
         const axes = new THREE.AxesHelper(Math.max(1.2, el.dimL * 0.65));
         axes.position.set(el.pos[0], el.pos[1], el.pos[2]);
         gizmoGroup.add(axes);
+
+        // Připojovací porty (azurové koule na přírubách)
+        const ports = getElementPorts(el);
+        for (const port of ports) {
+          const pMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.06, 12, 12),
+            new THREE.MeshBasicMaterial({ color: port.id === 'branch' ? 0xf59e0b : 0x22d3ee })
+          );
+          pMesh.position.set(port.position.x, port.position.y, port.position.z);
+          gizmoGroup.add(pMesh);
+        }
+
+        // 3D závěsy ke stropu (červené při kolizi OK > strop) + svislá kóta UK od podlahy
+        if (showHangers) {
+          const hg = computeHangerGeometry(el);
+          if (hg) {
+            const hangerGroup = new THREE.Group();
+            hangerGroup.position.set(el.pos[0], 0, el.pos[2]);
+            if (Number.isFinite(el.rotationY)) hangerGroup.rotation.y = el.rotationY;
+
+            const rodColor = hg.collisionCeiling ? 0xf43f5e : 0x94a3b8;
+            const rodMat = new THREE.MeshBasicMaterial({ color: rodColor });
+            const rodH = Math.max(0.15, hg.rodLengthM);
+
+            for (const ox of hg.xOffsets) {
+              for (const oz of hg.zSide) {
+                const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, rodH, 8), rodMat);
+                rod.position.set(ox, hg.okM + rodH / 2, oz);
+                hangerGroup.add(rod);
+
+                const anchor = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.08), rodMat);
+                anchor.position.set(ox, hg.ceilingM, oz);
+                hangerGroup.add(anchor);
+              }
+              if (hg.zSide.length === 2) {
+                const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, hg.trapezeWidthM), rodMat);
+                bar.position.set(ox, hg.ukM - 0.02, 0);
+                hangerGroup.add(bar);
+              }
+            }
+
+            // Referenční svislice UK (od podlahy ke spodní hraně potrubí)
+            if (hg.ukM > 0.05) {
+              const ukLine = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.008, 0.008, hg.ukM, 6),
+                new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 })
+              );
+              ukLine.position.set(0, hg.ukM / 2, 0);
+              hangerGroup.add(ukLine);
+            }
+            gizmoGroup.add(hangerGroup);
+          }
+        }
       }
     });
-  }, [processedElements, selectedGuid, wireframe, disciplineFilter]);
+  }, [processedElements, selectedGuid, wireframe, disciplineFilter, showHangers]);
 
   // Vykreslení 2D podkladového plánu ve 3D
   useEffect(() => {
@@ -645,6 +718,21 @@ export function Ifc3DViewer({
     });
   }, [collisions, showCollisions, selectedCollisionId]);
 
+  const setCameraPreset = (preset) => {
+    const ctrl = cameraCtrlRef.current;
+    if (preset === 'top') {
+      ctrl.spherical.phi = 0.08;
+      ctrl.spherical.theta = 0;
+    } else if (preset === 'side') {
+      ctrl.spherical.phi = Math.PI / 2 - 0.05;
+      ctrl.spherical.theta = 0;
+    } else {
+      ctrl.spherical.phi = 1.05;
+      ctrl.spherical.theta = 0.75;
+    }
+    ctrl.update();
+  };
+
   const nudge = (axis, deltaMm) => {
     if (!selectedElement || !onUpdateElement) return;
     const dM = deltaMm / 1000;
@@ -720,6 +808,27 @@ export function Ifc3DViewer({
         >
           <Crosshair className="w-3.5 h-3.5 text-sky-400" />
           Vycentrovat
+        </button>
+
+        <button type="button" onClick={() => setCameraPreset('top')} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium" title="Pohled shora (Půdorys)">Půdorys</button>
+        <button type="button" onClick={() => setCameraPreset('side')} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium" title="Boční pohled (Výšky UK/strop)">Bokorys</button>
+        <button type="button" onClick={() => setCameraPreset('iso')} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium" title="Izometrický pohled">Izo</button>
+
+        <button
+          type="button"
+          onClick={() => setSnapEnabled((v) => !v)}
+          className={'px-2 py-1 rounded-lg font-bold ' + (snapEnabled ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'bg-slate-800 text-slate-400')}
+          title="Magnetické přichycení přírub (Port-to-Port)"
+        >
+          Snap {snapEnabled ? 'ON' : 'OFF'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowHangers((v) => !v)}
+          className={'px-2 py-1 rounded-lg font-medium ' + (showHangers ? 'bg-slate-700 text-white border border-slate-500' : 'bg-slate-800 text-slate-400')}
+          title="Zobrazit 3D závěsy ke stropu a kótu UK"
+        >
+          Závěsy
         </button>
 
         <button
@@ -911,6 +1020,26 @@ export function Ifc3DViewer({
               />
             </label>
           </div>
+
+          {lastSnapInfo && lastSnapInfo.movingGuid === selectedElement.guid && (
+            <div className={'rounded-xl border px-2.5 py-2 text-[11px] space-y-1.5 ' + (lastSnapInfo.needsTransition ? 'border-amber-500/60 bg-amber-950/40 text-amber-200' : 'border-cyan-500/50 bg-cyan-950/30 text-cyan-200')}>
+              <div className="font-bold">
+                Přicvaknuto k: {lastSnapInfo.targetName}
+              </div>
+              {lastSnapInfo.needsTransition && onInsertTransition && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onInsertTransition(selectedElement.guid, lastSnapInfo);
+                    setLastSnapInfo(null);
+                  }}
+                  className="w-full rounded-lg bg-amber-500 hover:bg-amber-400 py-1 text-[11px] font-black text-slate-950"
+                >
+                  Vložit přechod / redukci mezi porty
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Akce nad trasou */}
           <div className="space-y-1.5 border-t border-slate-800 pt-2">
