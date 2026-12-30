@@ -27,8 +27,8 @@ import {
 import { api } from '../../api/client.js';
 import { Ifc3DViewer } from './Ifc3DViewer.jsx';
 import { SharpCalibCanvas } from './SharpCalibCanvas.jsx';
-import { applyElementPatch, buildConnectedElement, buildDuplicatedElement } from './ifcElementActions.js';
-import { buildAutoTransitionBetween } from './vztPorts.js';
+import { applyElementPatch, buildConnectedElement, buildDuplicatedElement, flipCrossSection } from './ifcElementActions.js';
+import { buildAutoTransitionBetween, buildVerticalRouteStep, connectTwoElements } from './vztPorts.js';
 import { consumePending3DFromCalculator, sendElementsToCalculator } from '../vzt/vztBridge.js';
 import { BUILTIN_OFFLINE_CSV_PRESETS, parseVztCsvTo3DElements } from './vztBomCsvImporter.js';
 import {
@@ -306,6 +306,39 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
       setSelectedGuid(next.guid);
       setMsg(`Připojen prvek „${next.name}“ na konec vybrané trasy.`);
       return [...prev, next];
+    });
+  }
+
+  function handleBuildVertical3DStep(sourceGuid, direction, opts) {
+    setElements((prev) => {
+      const src = prev.find((e) => e.guid === sourceGuid);
+      if (!src) return prev;
+      const added = buildVerticalRouteStep(src, direction, opts, prev.length + 1);
+      if (!added.length) return prev;
+      setSelectedGuid(added[added.length - 1].guid);
+      setMsg('Postavena svislá trasa ' + (direction === 'UP' ? 'nahoru ↑' : 'dolů ↓') + ' (' + added.length + ' komponentů).');
+      return [...prev, ...added];
+    });
+  }
+
+  function handleFlip3DSection(guid) {
+    setElements((prev) => prev.map((e) => (e.guid === guid ? flipCrossSection(e) : e)));
+    setMsg('Průřez otočen (A ↔ B).');
+  }
+
+  function handleConnectTwo3DElements(guidA, guidB) {
+    setElements((prev) => {
+      const elA = prev.find((e) => e.guid === guidA);
+      const elB = prev.find((e) => e.guid === guidB);
+      if (!elA || !elB) return prev;
+      const bridge = connectTwoElements(elA, elB, prev.length + 1);
+      if (!bridge.length) {
+        setMsg('Prvky jsou příliš blízko nebo nemají otevřené porty k propojení.');
+        return prev;
+      }
+      setSelectedGuid(bridge[bridge.length - 1].guid);
+      setMsg('Automaticky propojeno (' + bridge.length + ' vložených komponentů včetně případné stoupačky/přechodu).');
+      return [...prev, ...bridge];
     });
   }
 
@@ -1011,6 +1044,9 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
         onDuplicateElement={handleDuplicate3DElement}
         onSaveElementToZone={handleSaveElementToZone}
         onInsertTransition={handleInsert3DTransition}
+        onBuildVerticalStep={handleBuildVertical3DStep}
+        onFlipSection={handleFlip3DSection}
+        onConnectElements={handleConnectTwo3DElements}
         savingZoneGuid={savingZoneGuid}
         showCollisions={showCollisions}
         height="540px"

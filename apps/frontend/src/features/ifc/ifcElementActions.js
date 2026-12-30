@@ -8,6 +8,7 @@ const DISCIPLINE_DENSITY = {
 export function recalcElementMetrics(el) {
   const shape = String(el.shape || 'RECTANGULAR').toUpperCase();
   const isRound = shape === 'ROUND';
+  const ductType = String(el.ductType || 'STRAIGHT').toUpperCase();
   const widthMm = isRound ? undefined : Math.max(50, Math.round(Number(el.widthMm) || 500));
   const heightMm = isRound ? undefined : Math.max(50, Math.round(Number(el.heightMm) || 300));
   const diameterMm = isRound ? Math.max(50, Math.round(Number(el.diameterMm) || 250)) : undefined;
@@ -19,16 +20,17 @@ export function recalcElementMetrics(el) {
     ? Math.PI * (diameterMm / 1000) * lenM
     : 2 * ((widthMm + heightMm) / 1000) * lenM;
 
-  const hMm = isRound ? diameterMm : heightMm;
+  const verticalSpanMm = ductType === 'RISER' ? lengthMm : (isRound ? diameterMm : heightMm);
   const y = Number.isFinite(Number(el.y)) ? Number(el.y) : 2.8;
   const osaMm = Math.round(y * 1000);
-  const ukMm = Math.round(osaMm - hMm / 2);
-  const okMm = Math.round(osaMm + hMm / 2);
+  const ukMm = Math.round(osaMm - verticalSpanMm / 2);
+  const okMm = Math.round(osaMm + verticalSpanMm / 2);
   const ceilingHeightMm = Math.max(1500, Number(el.ceilingHeightMm) || 3400);
   const hangerLengthMm = Math.max(0, ceilingHeightMm - okMm);
 
   return {
     ...el,
+    ductType,
     shape: isRound ? 'ROUND' : 'RECTANGULAR',
     widthMm,
     heightMm,
@@ -50,24 +52,83 @@ export function recalcElementMetrics(el) {
 
 export function applyElementPatch(el, patch = {}) {
   const merged = { ...el, ...patch };
-  // Pokud uživatel změnil UK výšku v mm, přepočti středovou osu y
   if (patch.ukMm !== undefined && patch.y === undefined) {
     const isRound = String(merged.shape || 'RECTANGULAR').toUpperCase() === 'ROUND';
-    const hMm = isRound ? (Number(merged.diameterMm) || 250) : (Number(merged.heightMm) || 300);
-    merged.y = (Number(patch.ukMm) + hMm / 2) / 1000;
+    const dt = String(merged.ductType || 'STRAIGHT').toUpperCase();
+    const spanMm = dt === 'RISER'
+      ? (Number(merged.lengthMm) || 1500)
+      : (isRound ? (Number(merged.diameterMm) || 250) : (Number(merged.heightMm) || 300));
+    merged.y = (Number(patch.ukMm) + spanMm / 2) / 1000;
   }
   return recalcElementMetrics(merged);
 }
 
-/**
- * Vytvoří navazující díl trasy připojený přesně na konec vybraného prvku podle jeho směru rotationY.
- */
+/** Otočí průřez hranatého potrubí A <-> B (šířka <-> výška). */
+export function flipCrossSection(el) {
+  if (!el || String(el.shape || 'RECTANGULAR').toUpperCase() === 'ROUND') return el;
+  const w = Number(el.widthMm) || 500;
+  const h = Number(el.heightMm) || 300;
+  const updatedName = String(el.name || '').replace(/(\d{2,4})\s*[x×]\s*(\d{2,4})/, `${h}×${w}`);
+  return recalcElementMetrics({
+    ...el,
+    widthMm: h,
+    heightMm: w,
+    name: updatedName
+  });
+}
+
 export function buildConnectedElement(source, kind = 'STRAIGHT', nextIndex = 1) {
   const base = recalcElementMetrics(source);
   const rot = Number(base.rotationY) || 0;
-  // V Three.js lokální osa +X otočená o rotationY míří do směru (cos(rot), -sin(rot)) v rovině XZ
   const dirX = Math.cos(rot);
   const dirZ = -Math.sin(rot);
+  const dimLabel = base.shape === 'ROUND' ? `Ø${base.diameterMm}` : `${base.widthMm}×${base.heightMm}`;
+
+  // Svislé koleno nahoru / dolů připojené přímo na konec vodorovné trasy
+  if (kind === 'ELBOW_90_UP' || kind === 'ELBOW_90_DOWN') {
+    const isDown = kind === 'ELBOW_90_DOWN';
+    const bendDim = base.shape === 'ROUND' ? base.diameterMm : base.heightMm;
+    const R = Math.max(bendDim * 0.62, Math.max(bendDim * 0.9, 150)) / 1000;
+    const halfSpan = base.ductType === 'RISER' ? 0 : (base.lengthMm / 2000);
+    const nx = base.x + dirX * (halfSpan + R / 2);
+    const nz = base.z + dirZ * (halfSpan + R / 2);
+    const ny = Math.max(0.25, base.y + (isDown ? -R / 2 : R / 2));
+
+    return recalcElementMetrics({
+      ...base,
+      guid: `3D-VELB-${Date.now().toString(36)}-${nextIndex}`,
+      zoneId: null,
+      ductType: kind,
+      ifcType: 'IfcDuctFitting',
+      name: `${isDown ? 'Koleno 90° dolů ↓' : 'Koleno 90° nahoru ↑'} #${nextIndex} (${dimLabel})`,
+      lengthMm: Math.round(R * 1000),
+      bendRadiusMm: Math.round(R * 1000),
+      x: nx,
+      y: ny,
+      z: nz,
+      rotationY: rot
+    });
+  }
+
+  // Pokud navazujeme rovný díl na svislou stoupačku, vyjdeme výstupním vodorovným směrem na její horní kótě
+  if (base.ductType === 'RISER' && kind === 'STRAIGHT') {
+    const newLenMm = 2000;
+    const bendDim = base.shape === 'ROUND' ? base.diameterMm : base.heightMm;
+    const R = Math.max(bendDim * 0.62, Math.max(bendDim * 0.9, 150)) / 1000;
+    const topY = base.y + base.lengthMm / 2000 + R;
+    return recalcElementMetrics({
+      ...base,
+      guid: `3D-ADD-${Date.now().toString(36)}-${nextIndex}`,
+      zoneId: null,
+      ductType: 'STRAIGHT',
+      name: `Navazující trasa #${nextIndex} (${dimLabel})`,
+      lengthMm: newLenMm,
+      x: base.x + dirX * (R + newLenMm / 2000),
+      y: topY,
+      z: base.z + dirZ * (R + newLenMm / 2000),
+      rotationY: rot
+    });
+  }
 
   const newLenMm = kind === 'STRAIGHT'
     ? (base.lengthMm || 2000)
@@ -95,7 +156,7 @@ export function buildConnectedElement(source, kind = 'STRAIGHT', nextIndex = 1) 
     guid: `3D-ADD-${Date.now().toString(36)}-${nextIndex}`,
     zoneId: null,
     ductType: kind,
-    name: `${kindLabel} #${nextIndex} (${base.shape === 'ROUND' ? `Ø${base.diameterMm}` : `${base.widthMm}×${base.heightMm}`})`,
+    name: `${kindLabel} #${nextIndex} (${dimLabel})`,
     lengthMm: newLenMm,
     x: nx,
     y: base.y,

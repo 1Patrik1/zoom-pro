@@ -62,6 +62,11 @@ export const DISCIPLINE_COLORS = {
 
 const DUCT_TYPE_OPTIONS = [
   { id: 'STRAIGHT', label: 'Rovné potrubí' },
+  { id: 'RISER', label: 'Stoupačka / Svod (svislé)' },
+  { id: 'ELBOW_90_UP', label: 'Koleno 90° nahoru ↑' },
+  { id: 'ELBOW_90_DOWN', label: 'Koleno 90° dolů ↓' },
+  { id: 'ELBOW_45_UP', label: 'Koleno 45° nahoru ↗' },
+  { id: 'ELBOW_45_DOWN', label: 'Koleno 45° dolů ↘' },
   { id: 'ELBOW_90', label: 'Koleno 90°' },
   { id: 'ELBOW_45', label: 'Koleno 45°' },
   { id: 'TEE', label: 'T-kus / Odbočka' },
@@ -113,6 +118,9 @@ export function Ifc3DViewer({
   onDuplicateElement = null,
   onSaveElementToZone = null,
   onInsertTransition = null,
+  onBuildVerticalStep = null,
+  onFlipSection = null,
+  onConnectElements = null,
   savingZoneGuid = '',
   showCollisions = true,
   underlayPlan = null,
@@ -142,6 +150,8 @@ export function Ifc3DViewer({
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [showHangers, setShowHangers] = useState(true);
   const [lastSnapInfo, setLastSnapInfo] = useState(null);
+  const [riseStepMm, setRiseStepMm] = useState(1200);
+  const [connectFromGuid, setConnectFromGuid] = useState(null);
   const [hoveredElement, setHoveredElement] = useState(null);
   const [hoveredCollision, setHoveredCollision] = useState(null);
 
@@ -155,6 +165,10 @@ export function Ifc3DViewer({
   const elementsRef = useRef(elements);
   const snapEnabledRef = useRef(snapEnabled);
   snapEnabledRef.current = snapEnabled;
+  const connectFromRef = useRef(connectFromGuid);
+  connectFromRef.current = connectFromGuid;
+  const onConnectRef = useRef(onConnectElements);
+  onConnectRef.current = onConnectElements;
 
   autoRotateRef.current = autoRotate;
   modeRef.current = interactionMode;
@@ -428,7 +442,18 @@ export function Ifc3DViewer({
       if (dragKind === 'moveY' && draggedGuid && onUpdateElementRef.current) {
         const totalDy = dragStartMouse.y - e.clientY;
         const nextY = Math.max(0.2, Math.round((dragStartElY + totalDy * 0.015) * 20) / 20);
-        onUpdateElementRef.current(draggedGuid, { y: nextY });
+        let patch = { y: nextY };
+        if (snapEnabledRef.current) {
+          const curEl = elementsRef.current.find((item) => item.guid === draggedGuid);
+          if (curEl) {
+            const snap = findNearestSnapTarget({ ...curEl, y: nextY }, elementsRef.current, { maxDistanceM: 0.6 });
+            if (snap && snap.verticalSnap) {
+              patch = snap.snappedPatch;
+              setLastSnapInfo({ ...snap, movingGuid: draggedGuid });
+            }
+          }
+        }
+        onUpdateElementRef.current(draggedGuid, patch);
         prevMousePos = { x: e.clientX, y: e.clientY };
         return;
       }
@@ -480,6 +505,11 @@ export function Ifc3DViewer({
       const hitObj = elemHits.find((h) => findElementUserData(h.object));
       if (hitObj) {
         const data = findElementUserData(hitObj.object);
+        if (connectFromRef.current && connectFromRef.current !== data.guid && onConnectRef.current) {
+          onConnectRef.current(connectFromRef.current, data.guid);
+          setConnectFromGuid(null);
+          return;
+        }
         onSelectElementRef.current?.(data.guid);
       }
     };
@@ -1041,6 +1071,62 @@ export function Ifc3DViewer({
             </div>
           )}
 
+          {/* Svislé trasování (Nahoru / Dolů) */}
+          {onBuildVerticalStep && (
+            <div className="space-y-1.5 border-t border-slate-800 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase text-emerald-400">Svislé trasování (Nahoru / Dolů)</span>
+                <select
+                  value={riseStepMm}
+                  onChange={(e) => setRiseStepMm(Number(e.target.value))}
+                  className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-[10px] font-mono text-emerald-300"
+                >
+                  <option value={600}>+600 mm</option>
+                  <option value={1000}>+1000 mm</option>
+                  <option value={1200}>+1200 mm</option>
+                  <option value={1500}>+1500 mm</option>
+                  <option value={2500}>+2500 mm</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => onBuildVerticalStep(selectedElement.guid, 'UP', { riseMm: riseStepMm, continueHorizontal: true })}
+                  className="rounded-lg bg-emerald-700/85 hover:bg-emerald-600 py-1.5 px-1.5 text-[11px] font-black text-white"
+                  title="Vytvoří koleno nahoru + svislou stoupačku + výstupní koleno"
+                >
+                  ↑ Stoupačka nahoru
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBuildVerticalStep(selectedElement.guid, 'DOWN', { riseMm: riseStepMm, continueHorizontal: true })}
+                  className="rounded-lg bg-teal-700/85 hover:bg-teal-600 py-1.5 px-1.5 text-[11px] font-black text-white"
+                  title="Vytvoří koleno dolů + svislý svod + výstupní koleno"
+                >
+                  ↓ Svod dolů
+                </button>
+                {onAddConnectedElement && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onAddConnectedElement(selectedElement.guid, 'ELBOW_90_UP')}
+                      className="rounded-lg border border-emerald-600/50 bg-emerald-950/40 hover:bg-emerald-900/50 py-1 text-[10px] font-bold text-emerald-300"
+                    >
+                      + Koleno 90° ↑
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddConnectedElement(selectedElement.guid, 'ELBOW_90_DOWN')}
+                      className="rounded-lg border border-teal-600/50 bg-teal-950/40 hover:bg-teal-900/50 py-1 text-[10px] font-bold text-teal-300"
+                    >
+                      + Koleno 90° ↓
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Akce nad trasou */}
           <div className="space-y-1.5 border-t border-slate-800 pt-2">
             <span className="text-[10px] font-black uppercase text-slate-400">Akce nad trasou</span>
@@ -1052,6 +1138,26 @@ export function Ifc3DViewer({
               </div>
             )}
             <div className="flex flex-wrap gap-1.5">
+              {!selectedElement.isRound && onFlipSection && (
+                <button
+                  type="button"
+                  onClick={() => onFlipSection(selectedElement.guid)}
+                  className="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-1.5 text-[11px] font-bold text-amber-300"
+                  title="Otočit šířku a výšku průřezu (A ↔ B)"
+                >
+                  A↔B
+                </button>
+              )}
+              {onConnectElements && (
+                <button
+                  type="button"
+                  onClick={() => setConnectFromGuid((cur) => (cur === selectedElement.guid ? null : selectedElement.guid))}
+                  className={'rounded-lg border px-2 py-1.5 text-[11px] font-bold ' + (connectFromGuid === selectedElement.guid ? 'border-cyan-400 bg-cyan-500 text-slate-950 animate-pulse' : 'border-cyan-700/60 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50')}
+                  title="Klikněte a poté vyberte druhý prvek ve 3D pro automatické propojení (i mezi různými výškami)"
+                >
+                  {connectFromGuid === selectedElement.guid ? 'Klikni cíl…' : 'Spojit'}
+                </button>
+              )}
               {onDuplicateElement && (
                 <button
                   type="button"
