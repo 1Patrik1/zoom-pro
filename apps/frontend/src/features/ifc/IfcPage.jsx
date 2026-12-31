@@ -511,6 +511,13 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
         realLengthM: Number(calibLengthM),
         planInfo,
       });
+      if (underlayPlan?.planId && token) {
+        api.patch('plans/' + underlayPlan.planId + '/calibration', token, {
+          calibratedWidthM: result.widthM,
+          calibratedDepthM: result.depthM,
+          scaleDenom: Number(convertScale) || 100
+        }).catch(() => {});
+      }
       setUnderlayPlan(result.underlay);
       setPlanInfo(result.planInfo);
       if (Number.isFinite(result.scaleFactor) && result.scaleFactor > 0 && Math.abs(result.scaleFactor - 1) > 0.001) {

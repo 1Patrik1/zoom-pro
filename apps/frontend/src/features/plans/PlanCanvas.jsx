@@ -71,7 +71,10 @@ export function PlanCanvas({
   onZoneSelect,
   pageNumber,
   onPageCountChange,
-  onCanvasClick
+  onCanvasClick,
+  onCanvasHover,
+  onVectorSnapReady,
+  snapCandidate = null
 }) {
   const [imgZoom, setImgZoom] = useState(1);
 
@@ -95,6 +98,15 @@ export function PlanCanvas({
     const positionX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const positionY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
     onCanvasClick?.({ positionX, positionY, pageNumber: pageNumber || 1, shiftKey: event.shiftKey });
+  }
+
+  function handleHover(event) {
+    if (!onCanvasHover) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const positionX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const positionY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    onCanvasHover({ positionX, positionY, pageNumber: pageNumber || 1 });
   }
 
   const page = pageNumber || 1;
@@ -195,6 +207,14 @@ export function PlanCanvas({
           </span>
         </div>
       )}
+      {snapCandidate && (
+        <div
+          className="pointer-events-none absolute z-40 -translate-x-1/2 -translate-y-1/2"
+          style={{ left: snapCandidate.x * 100 + '%', top: snapCandidate.y * 100 + '%' }}
+        >
+          <span className={'block h-3.5 w-3.5 border-2 shadow-lg ' + (snapCandidate.kind === 'endpoint' ? 'border-emerald-400 bg-emerald-400/25' : 'rotate-45 border-cyan-400 bg-cyan-400/25')} />
+        </div>
+      )}
       {visibleMarkers.map((marker) => <MarkerPin key={marker.id} marker={marker} />)}
     </>
   );
@@ -237,6 +257,8 @@ export function PlanCanvas({
         pageNumber={pageNumber}
         onPageCountChange={onPageCountChange}
         onMarkerClick={handleClick}
+        onMarkerHover={handleHover}
+        onVectorSnapReady={onVectorSnapReady}
       >
         {overlay}
       </PdfPlanCanvas>

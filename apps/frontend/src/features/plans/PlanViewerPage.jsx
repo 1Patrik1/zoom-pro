@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
 import { PlanCanvas } from './PlanCanvas.jsx';
 import { PlanUploadForm } from './PlanUploadForm.jsx';
@@ -8,6 +8,10 @@ import { extractVztSpecsFromPlanZone } from './planZoneExtractor.js';
 import { buildPlanZoneBom, bomToCsv, DUCT_TYPE_LABELS, SYSTEM_LABELS } from './planZoneBom.js';
 import { buildZonesFromPolyline, computeCalibrationFromPoints, snapOrthoPoint } from './planPolylineRoute.js';
 import { planZonesToRouteElements, sendElementsToCalculator } from '../vzt/vztBridge.js';
+import { findNearestCadSnap } from './pdfVectorSnap.js';
+import { convertPlanZonesTo3DElements } from '../ifc/plan2dTo3d.js';
+
+const LazyIfc3DViewer = lazy(() => import('../ifc/Ifc3DViewer.jsx').then((m) => ({ default: m.Ifc3DViewer })));
 
 const EXTRA_DUCT_LABELS = {
   ...DUCT_TYPE_LABELS,
@@ -118,6 +122,22 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   const [calibDraft, setCalibDraft] = useState({ a: null, b: null });
   const [calibRealM, setCalibRealM] = useState('5');
   const [savingCalib, setSavingCalib] = useState(false);
+  const [cadSnapEnabled, setCadSnapEnabled] = useState(true);
+  const [cadSnapPoints, setCadSnapPoints] = useState([]);
+  const [hoverSnap, setHoverSnap] = useState(null);
+  const [splitView3D, setSplitView3D] = useState(false);
+
+  const handleVectorSnapReady = useCallback((pts) => {
+    setCadSnapPoints(Array.isArray(pts) ? pts : []);
+  }, []);
+
+  const handleCanvasHover = useCallback(({ positionX, positionY }) => {
+    if (!cadSnapEnabled || !cadSnapPoints.length || (toolMode !== 'polyline' && toolMode !== 'calibrate')) {
+      setHoverSnap(null);
+      return;
+    }
+    setHoverSnap(findNearestCadSnap({ x: positionX, y: positionY }, cadSnapPoints, { radiusNorm: 0.015 }));
+  }, [cadSnapEnabled, cadSnapPoints, toolMode]);
 
   async function loadPlans() {
     setLoading(true);
@@ -167,6 +187,8 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
     setCalibDraft({ a: null, b: null });
     setZoneForm(null);
     setLastExtractInfo(null);
+    setCadSnapPoints([]);
+    setHoverSnap(null);
     if (!selectedPlan) return;
     if (selectedPlan.scaleDenom) setPlanScaleDenom(Number(selectedPlan.scaleDenom));
     api.get(`plans/${selectedPlan.id}/markers`, token)
@@ -326,14 +348,23 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
 
   async function handleCanvasClick({ positionX, positionY, pageNumber: clickPage, shiftKey }) {
     if (!selectedPlan) return;
+    let snapX = positionX;
+    let snapY = positionY;
+    if (cadSnapEnabled && cadSnapPoints.length && (toolMode === 'polyline' || toolMode === 'calibrate')) {
+      const hit = findNearestCadSnap({ x: positionX, y: positionY }, cadSnapPoints, { radiusNorm: 0.015 });
+      if (hit) {
+        snapX = hit.x;
+        snapY = hit.y;
+      }
+    }
 
     // 1) Režim 2D Kalibrace měřítka A-B
     if (toolMode === 'calibrate') {
       if (!calibDraft.a || (calibDraft.a && calibDraft.b)) {
-        setCalibDraft({ a: { x: positionX, y: positionY }, b: null });
+        setCalibDraft({ a: { x: snapX, y: snapY }, b: null });
         setMessage('Bod A kalibrace označen. Klikněte bod B na druhém konci známé kóty.');
       } else {
-        setCalibDraft((prev) => ({ ...prev, b: { x: positionX, y: positionY } }));
+        setCalibDraft((prev) => ({ ...prev, b: { x: snapX, y: snapY } }));
         setMessage('Body A–B označeny. Zadejte reálnou vzdálenost v metrech a klikněte „Uložit měřítko do DB“.');
       }
       return;
@@ -342,7 +373,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
     // 2) Režim Polyline trasy (P1 -> P2 -> P3...)
     if (toolMode === 'polyline') {
       const prevPt = polylineNodes[polylineNodes.length - 1] || null;
-      const snapped = snapOrthoPoint(prevPt, { x: positionX, y: positionY }, {
+      const snapped = snapOrthoPoint(prevPt, { x: snapX, y: snapY }, {
         widthM: planWidthM,
         depthM: planDepthM,
         enabled: polyOrtho || Boolean(shiftKey)
@@ -537,6 +568,21 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
 
   const preview = zoneForm ? calcZonePreview(zoneForm) : null;
 
+  const split3dElements = useMemo(() => {
+    if (!splitView3D || !zones.length) return [];
+    return convertPlanZonesTo3DElements(zones, {
+      widthM: planWidthM,
+      depthM: planDepthM,
+      planId: selectedPlan?.id || null,
+      labelPrefix: selectedPlan?.title?.slice(0, 16) || 'Trasa'
+    }).elements;
+  }, [splitView3D, zones, planWidthM, planDepthM, selectedPlan?.id, selectedPlan?.title]);
+
+  const selectedSplitGuid = useMemo(() => {
+    if (!zoneForm?.id || !split3dElements.length) return null;
+    return split3dElements.find((e) => e.zoneId === zoneForm.id)?.guid || null;
+  }, [zoneForm?.id, split3dElements]);
+
   return (
     <div className="space-y-6">
       <section className="grid gap-6 2xl:grid-cols-[380px_minmax(0,1fr)]">
@@ -668,6 +714,19 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                   >
                     Značka (!)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setSplitView3D((v) => !v)}
+                    className={'rounded-xl px-3 py-1.5 font-black transition ' + (splitView3D ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/30' : 'border border-indigo-500/50 bg-indigo-950/30 text-indigo-300 hover:bg-indigo-900/40')}
+                  >
+                    {splitView3D ? 'Splitview 2D | 3D ON' : 'Splitview 2D | 3D'}
+                  </button>
+                  {selectedPlan.format === 'PDF' && (
+                    <label className="flex items-center gap-1 rounded-xl border border-emerald-700/50 bg-emerald-950/30 px-2.5 py-1 text-[11px] font-bold text-emerald-300 cursor-pointer" title="Magnetické přichycení bodů na vektorové rohy a středy čar v CAD PDF">
+                      <input type="checkbox" checked={cadSnapEnabled} onChange={(e) => setCadSnapEnabled(e.target.checked)} className="accent-emerald-500" />
+                      CAD OSNAP ({cadSnapPoints.length})
+                    </label>
+                  )}
                   <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-300">
                     <span>Měřítko:</span>
                     <select
@@ -786,21 +845,55 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                 </div>
               )}
 
-              <PlanCanvas
-                plan={selectedPlan}
-                markers={markers}
-                zones={zones}
-                selectedZoneId={zoneForm?.id || ''}
-                draftPointA={draftPointA}
-                polylineNodes={polylineNodes}
-                calibDraft={calibDraft}
-                planWidthM={planWidthM}
-                planDepthM={planDepthM}
-                onZoneSelect={handleSelectExistingZone}
-                pageNumber={pageNumber}
-                onPageCountChange={setPageCount}
-                onCanvasClick={handleCanvasClick}
-              />
+              <div className={splitView3D ? 'grid gap-4 xl:grid-cols-2 items-start' : ''}>
+                <PlanCanvas
+                  plan={selectedPlan}
+                  markers={markers}
+                  zones={zones}
+                  selectedZoneId={zoneForm?.id || ''}
+                  draftPointA={draftPointA}
+                  polylineNodes={polylineNodes}
+                  calibDraft={calibDraft}
+                  planWidthM={planWidthM}
+                  planDepthM={planDepthM}
+                  snapCandidate={hoverSnap}
+                  onVectorSnapReady={handleVectorSnapReady}
+                  onCanvasHover={handleCanvasHover}
+                  onZoneSelect={handleSelectExistingZone}
+                  pageNumber={pageNumber}
+                  onPageCountChange={setPageCount}
+                  onCanvasClick={handleCanvasClick}
+                />
+                {splitView3D && (
+                  <div className="space-y-2 rounded-2xl border border-indigo-700/50 bg-slate-950 p-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-black uppercase tracking-wide text-indigo-300">
+                        Živý 3D náhled tras ({split3dElements.length} prvků)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenIn3D(true)}
+                        className="rounded-lg bg-sky-600 hover:bg-sky-500 px-2.5 py-1 text-[11px] font-black text-white"
+                      >
+                        Otevřít plný 3D editor
+                      </button>
+                    </div>
+                    <Suspense fallback={<div className="flex h-[540px] items-center justify-center text-xs text-slate-400">Načítám 3D pohled…</div>}>
+                      <LazyIfc3DViewer
+                        elements={split3dElements}
+                        selectedGuid={selectedSplitGuid}
+                        onSelectElement={(guid) => {
+                          const hit = split3dElements.find((e) => e.guid === guid);
+                          const z = hit?.zoneId ? zones.find((item) => item.id === hit.zoneId) : null;
+                          if (z) handleSelectExistingZone(z);
+                        }}
+                        showCollisions={false}
+                        height="540px"
+                      />
+                    </Suspense>
+                  </div>
+                )}
+              </div>
 
               {lastExtractInfo && (
                 <div className="rounded-2xl border border-sky-800/60 bg-slate-950/90 px-3 py-2 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">

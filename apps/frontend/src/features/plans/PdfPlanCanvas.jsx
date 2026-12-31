@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { fileUrlToBlob, fileUrlToUint8Array } from './planDataUrl.js';
+import { extractVectorSnapFromOperatorList } from './pdfVectorSnap.js';
 
 /**
  * Vektorový PDF renderer s HiDPI vykreslováním jen viditelného výřezu (viewport-cropped).
  * Udržuje ostré písmo i na A0/A1 CAD výkresech při přiblížení až 1200 % bez přetečení RAM.
  */
-export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange, onMarkerClick, children }) {
+export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange, onMarkerClick, onMarkerHover, onVectorSnapReady, children }) {
   const containerRef = useRef(null);
   const scrollRef = useRef(null);
   const canvasRef = useRef(null);
@@ -86,6 +87,15 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
 
         const vp1 = page.getViewport({ scale: 1 });
         setBaseSize({ width: vp1.width, height: vp1.height });
+        if (onVectorSnapReady) {
+          page.getOperatorList().then((opList) => {
+            if (cancelled) return;
+            const snap = extractVectorSnapFromOperatorList(opList, pdfjs.OPS, vp1);
+            onVectorSnapReady(snap.snapPoints || []);
+          }).catch(() => {
+            if (!cancelled) onVectorSnapReady([]);
+          });
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err?.message || 'PDF canvas renderer selhal — přepnuto na nativní PDF náhled.');
@@ -318,6 +328,7 @@ export function PdfPlanCanvas({ fileUrl, fileName, pageNumber, onPageCountChange
               className={`relative bg-white select-none ${panMode ? 'pointer-events-none' : 'cursor-crosshair'}`}
               style={{ width: `${totalW}px`, height: `${totalH}px` }}
               onClick={panMode ? undefined : onMarkerClick}
+              onMouseMove={panMode ? undefined : onMarkerHover}
             >
               <canvas
                 ref={canvasRef}
