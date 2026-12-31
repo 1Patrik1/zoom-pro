@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react'
 import * as THREE from 'three';
 import { buildVztElementGroup, inferDuctType } from './vzt3dGeometry.js';
 import { computeHangerGeometry, findNearestSnapTarget, getElementPorts } from './vztPorts.js';
+import { clampCameraRadius, computePinchPanDelta, computeTwoPointerMetrics, getTapThreshold } from './vztTouchControls.js';
 import {
   Box,
   Layers,
@@ -323,7 +324,7 @@ export function Ifc3DViewer({
     ctrl.update = updateCameraPos;
     updateCameraPos();
 
-    let dragKind = null; // 'orbit' | 'pan' | 'moveXZ' | 'moveY'
+    let dragKind = null; // 'orbit' | 'pan' | 'moveXZ' | 'moveY' | 'pinchPan'
     let dragStartMouse = { x: 0, y: 0 };
     let prevMousePos = { x: 0, y: 0 };
     let movedPx = 0;
@@ -331,6 +332,11 @@ export function Ifc3DViewer({
     let dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     let dragOffset = new THREE.Vector3();
     let dragStartElY = 0;
+    let activePointerId = null;
+    let activePointerType = 'mouse';
+    let hadMultiTouch = false;
+    let prevPinchMetrics = null;
+    const activePointers = new Map();
 
     const getMouseNdc = (e) => {
       const rect = container.getBoundingClientRect();
@@ -340,20 +346,91 @@ export function Ifc3DViewer({
       );
     };
 
+    const panCameraBy = (dx, dy) => {
+      const panSpeed = ctrl.spherical.radius * 0.0018;
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      if (forward.lengthSq() < 1e-6) {
+        forward.set(-Math.sin(ctrl.spherical.theta), 0, -Math.cos(ctrl.spherical.theta));
+      }
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+      ctrl.target.addScaledVector(right, -dx * panSpeed);
+      ctrl.target.addScaledVector(forward, dy * panSpeed);
+    };
+
+    const performSelectAt = (e) => {
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(getMouseNdc(e), camera);
+
+      const colHits = raycaster.intersectObjects(colGroup.children);
+      if (colHits.length > 0 && colHits[0].object.userData?.collisionId) {
+        onSelectCollisionRef.current?.(colHits[0].object.userData.collision);
+        return;
+      }
+
+      const elemHits = raycaster.intersectObjects(modelGroup.children, true);
+      const hitObj = elemHits.find((h) => findElementUserData(h.object));
+      if (hitObj) {
+        const data = findElementUserData(hitObj.object);
+        if (connectFromRef.current && connectFromRef.current !== data.guid && onConnectRef.current) {
+          onConnectRef.current(connectFromRef.current, data.guid);
+          setConnectFromGuid(null);
+          return;
+        }
+        onSelectElementRef.current?.(data.guid);
+      }
+    };
+
+    const isCanvasTarget = (target) => target === container || target === renderer.domElement;
+
     const onContextMenu = (e) => e.preventDefault();
 
-    const onMouseDown = (e) => {
+    // iPadOS Safari / Android Chrome: zabrání systémovému scrollu a zoomu stránky při dotyku nad 3D plátnem
+    const onTouchPrevent = (e) => {
+      if (isCanvasTarget(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    const onPointerDown = (e) => {
+      if (!isCanvasTarget(e.target)) return;
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+
+      try { container.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType || 'mouse' });
+
+      // 2 prsty -> Pinch-Zoom + 2-prstový Pan (zruší případný drag prvku)
+      if (activePointers.size >= 2) {
+        const pts = [...activePointers.values()];
+        prevPinchMetrics = computeTwoPointerMetrics(pts[0], pts[1]);
+        dragKind = 'pinchPan';
+        draggedGuid = null;
+        hadMultiTouch = true;
+        movedPx = 999;
+        return;
+      }
+
+      activePointerId = e.pointerId;
+      activePointerType = e.pointerType || 'mouse';
+      hadMultiTouch = false;
+      prevPinchMetrics = null;
       dragStartMouse = { x: e.clientX, y: e.clientY };
       prevMousePos = { x: e.clientX, y: e.clientY };
       movedPx = 0;
 
-      // Pravé tlačítko nebo Shift+levé = posun kamery (PAN)
-      if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+      // Pravé tlačítko, Shift+levé nebo režim Posun kamery ('pan') = PAN
+      if (
+        (e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.shiftKey))) ||
+        modeRef.current === 'pan'
+      ) {
         dragKind = 'pan';
         return;
       }
 
-      if (e.button === 0 && (modeRef.current === 'moveXZ' || modeRef.current === 'moveY') && onUpdateElementRef.current) {
+      // Tažení vybraného prvku v režimu moveXZ / moveY (funguje myší i prstem na tabletu)
+      if ((modeRef.current === 'moveXZ' || modeRef.current === 'moveY') && onUpdateElementRef.current) {
         const raycaster = new THREE.Raycaster();
         raycaster.setFromCamera(getMouseNdc(e), camera);
         const hits = raycaster.intersectObjects(modelGroup.children, true);
@@ -379,15 +456,35 @@ export function Ifc3DViewer({
         }
       }
 
-      if (e.button === 0) {
-        dragKind = 'orbit';
-      }
+      dragKind = 'orbit';
     };
 
-    const onMouseMove = (e) => {
+    const onPointerMove = (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pointerType: e.pointerType || 'mouse' });
+      }
+
+      // Multi-touch Pinch-Zoom + 2-finger Pan
+      if (dragKind === 'pinchPan' && activePointers.size >= 2) {
+        const pts = [...activePointers.values()];
+        const nextMetrics = computeTwoPointerMetrics(pts[0], pts[1]);
+        if (prevPinchMetrics && nextMetrics) {
+          const { radius, panDx, panDy } = computePinchPanDelta(prevPinchMetrics, nextMetrics, ctrl.spherical.radius);
+          ctrl.spherical.radius = radius;
+          panCameraBy(panDx, panDy);
+          updateCameraPos();
+        }
+        prevPinchMetrics = nextMetrics;
+        return;
+      }
+
+      if (dragKind && e.pointerId !== activePointerId) return;
+
       const dx = e.clientX - prevMousePos.x;
       const dy = e.clientY - prevMousePos.y;
-      movedPx += Math.hypot(dx, dy);
+      if (dragKind) {
+        movedPx += Math.hypot(dx, dy);
+      }
 
       if (dragKind === 'orbit') {
         ctrl.spherical.theta -= dx * 0.007;
@@ -398,14 +495,7 @@ export function Ifc3DViewer({
       }
 
       if (dragKind === 'pan') {
-        const panSpeed = ctrl.spherical.radius * 0.0018;
-        const forward = new THREE.Vector3();
-        camera.getWorldDirection(forward);
-        forward.y = 0;
-        forward.normalize();
-        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-        ctrl.target.addScaledVector(right, -dx * panSpeed);
-        ctrl.target.addScaledVector(forward, dy * panSpeed);
+        panCameraBy(dx, dy);
         prevMousePos = { x: e.clientX, y: e.clientY };
         updateCameraPos();
         return;
@@ -458,7 +548,8 @@ export function Ifc3DViewer({
         return;
       }
 
-      // Hover raycasting
+      // Hover raycasting pouze pro myš (na tabletu nezpomaluje FPS)
+      if (e.pointerType !== 'mouse' || !isCanvasTarget(e.target)) return;
       const raycaster = new THREE.Raycaster();
       raycaster.setFromCamera(getMouseNdc(e), camera);
 
@@ -479,47 +570,56 @@ export function Ifc3DViewer({
       }
     };
 
-    const onMouseUp = () => {
-      dragKind = null;
-      draggedGuid = null;
+    const onPointerUpOrCancel = (e) => {
+      try { container.releasePointerCapture?.(e.pointerId); } catch { /* ignore */ }
+      const wasActive = activePointers.has(e.pointerId);
+      activePointers.delete(e.pointerId);
+
+      // Pokud zůstal 1 prst po 2-prstovém pinchi, resetuj bez skoku kamery
+      if (activePointers.size === 1) {
+        const [[remId, remPos]] = activePointers.entries();
+        activePointerId = remId;
+        prevMousePos = { x: remPos.x, y: remPos.y };
+        prevPinchMetrics = null;
+        dragKind = null;
+        draggedGuid = null;
+        return;
+      }
+
+      // Krátký ťuk (Tap / Click) — výběr prvku, kolize nebo cíle pro Spojit
+      if (
+        e.type === 'pointerup' &&
+        wasActive &&
+        !hadMultiTouch &&
+        movedPx <= getTapThreshold(e.pointerType || activePointerType) &&
+        (e.pointerType !== 'mouse' || e.button === 0)
+      ) {
+        performSelectAt(e);
+      }
+
+      if (activePointers.size === 0) {
+        dragKind = null;
+        draggedGuid = null;
+        activePointerId = null;
+        prevPinchMetrics = null;
+        hadMultiTouch = false;
+      }
     };
 
     const onWheel = (e) => {
       e.preventDefault();
-      ctrl.spherical.radius = Math.max(1.5, Math.min(90, ctrl.spherical.radius * (e.deltaY > 0 ? 1.12 : 0.89)));
+      ctrl.spherical.radius = clampCameraRadius(ctrl.spherical.radius * (e.deltaY > 0 ? 1.12 : 0.89));
       updateCameraPos();
     };
 
-    const onClick = (e) => {
-      if (movedPx > 6) return;
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(getMouseNdc(e), camera);
-
-      const colHits = raycaster.intersectObjects(colGroup.children);
-      if (colHits.length > 0 && colHits[0].object.userData?.collisionId) {
-        onSelectCollisionRef.current?.(colHits[0].object.userData.collision);
-        return;
-      }
-
-      const elemHits = raycaster.intersectObjects(modelGroup.children, true);
-      const hitObj = elemHits.find((h) => findElementUserData(h.object));
-      if (hitObj) {
-        const data = findElementUserData(hitObj.object);
-        if (connectFromRef.current && connectFromRef.current !== data.guid && onConnectRef.current) {
-          onConnectRef.current(connectFromRef.current, data.guid);
-          setConnectFromGuid(null);
-          return;
-        }
-        onSelectElementRef.current?.(data.guid);
-      }
-    };
-
     container.addEventListener('contextmenu', onContextMenu);
-    container.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
+    container.addEventListener('touchstart', onTouchPrevent, { passive: false });
+    container.addEventListener('touchmove', onTouchPrevent, { passive: false });
+    container.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUpOrCancel);
+    window.addEventListener('pointercancel', onPointerUpOrCancel);
     container.addEventListener('wheel', onWheel, { passive: false });
-    container.addEventListener('click', onClick);
 
     let animId;
     const clock = new THREE.Clock();
@@ -552,11 +652,13 @@ export function Ifc3DViewer({
     return () => {
       cancelAnimationFrame(animId);
       container.removeEventListener('contextmenu', onContextMenu);
-      container.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
+      container.removeEventListener('touchstart', onTouchPrevent);
+      container.removeEventListener('touchmove', onTouchPrevent);
+      container.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUpOrCancel);
+      window.removeEventListener('pointercancel', onPointerUpOrCancel);
       container.removeEventListener('wheel', onWheel);
-      container.removeEventListener('click', onClick);
       window.removeEventListener('resize', handleResize);
       disposeObject3D(scene);
       renderer.dispose();
@@ -748,6 +850,12 @@ export function Ifc3DViewer({
     });
   }, [collisions, showCollisions, selectedCollisionId]);
 
+  const zoomCamera = (factor) => {
+    const ctrl = cameraCtrlRef.current;
+    ctrl.spherical.radius = clampCameraRadius(ctrl.spherical.radius * factor);
+    ctrl.update();
+  };
+
   const setCameraPreset = (preset) => {
     const ctrl = cameraCtrlRef.current;
     if (preset === 'top') {
@@ -782,7 +890,7 @@ export function Ifc3DViewer({
     <div className="relative w-full rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 shadow-2xl">
       <div
         ref={mountRef}
-        style={{ height }}
+        style={{ height, touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
         className={`w-full ${interactionMode === 'orbit' ? 'cursor-grab active:cursor-grabbing' : 'cursor-move'}`}
       />
 
@@ -805,6 +913,14 @@ export function Ifc3DViewer({
           <RotateCw className="w-3.5 h-3.5" />
           Kamera
         </button>
+          <button
+            type="button"
+            onClick={() => setInteractionMode('pan')}
+            className={'px-2 py-1 rounded-lg font-medium ' + (interactionMode === 'pan' ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700')}
+            title="Posun kamery 1 prstem (na tabletu bez myši)"
+          >
+            Posun
+          </button>
         {onUpdateElement && (
           <>
             <button
@@ -839,6 +955,9 @@ export function Ifc3DViewer({
           <Crosshair className="w-3.5 h-3.5 text-sky-400" />
           Vycentrovat
         </button>
+
+        <button type="button" onClick={() => zoomCamera(0.8)} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 font-black" title="Přiblížit (+)">+</button>
+        <button type="button" onClick={() => zoomCamera(1.25)} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 font-black" title="Oddálit (−)">−</button>
 
         <button type="button" onClick={() => setCameraPreset('top')} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium" title="Pohled shora (Půdorys)">Půdorys</button>
         <button type="button" onClick={() => setCameraPreset('side')} className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 font-medium" title="Boční pohled (Výšky UK/strop)">Bokorys</button>
