@@ -179,7 +179,7 @@ export function VztCalculatorPage({ db, onCreate, onNavigateTab = () => {} }) {
 
   return (
     <div className="space-y-6">
-      <VztRouteAuditPanel onNavigateTab={onNavigateTab} />
+      <VztRouteAuditPanel db={db} onNavigateTab={onNavigateTab} />
       <section className="grid gap-4 md:grid-cols-3">
         <StatCard title="Uložené komponenty" value={(db.components || []).length} tone="text-white" />
         <StatCard title="Doporučená rychlost" value={MEDIUM_PRESETS[componentForm.medium].recommendedVelocity} tone="text-blue-400" compact />

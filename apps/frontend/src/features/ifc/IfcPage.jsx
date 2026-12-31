@@ -30,6 +30,8 @@ import { SharpCalibCanvas } from './SharpCalibCanvas.jsx';
 import { applyElementPatch, buildConnectedElement, buildDuplicatedElement, flipCrossSection } from './ifcElementActions.js';
 import { buildAutoTransitionBetween, buildVerticalRouteStep, connectTwoElements } from './vztPorts.js';
 import { consumePending3DFromCalculator, sendElementsToCalculator } from '../vzt/vztBridge.js';
+import { exportElementsToIfcStep } from './ifcStepExporter.js';
+import { buildDin18379CutList, cutListToCsv, matchCutListToInventory } from '../vzt/din18379CutList.js';
 import { BUILTIN_OFFLINE_CSV_PRESETS, parseVztCsvTo3DElements } from './vztBomCsvImporter.js';
 import {
   deleteOfflineScene,
@@ -355,6 +357,36 @@ export function IfcPage({ db, token, onNavigateTab = () => {} }) {
         res.reducer
       ];
     });
+  }
+
+  function handleExportIfcStep() {
+    if (!elements.length) return;
+    const title = (offlineSceneName || 'zoom-pro-vzt-model').trim();
+    const ifcText = exportElementsToIfcStep(elements, { projectName: title });
+    const blob = new Blob([ifcText], { type: 'application/x-step;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = title.replace(/[^a-z0-9_-]+/gi, '_') + '.ifc';
+    a.click();
+    URL.revokeObjectURL(url);
+    setMsg('Exportován skutečný BIM soubor IFC4 (' + elements.length + ' prvků — kompatibilní s Revit / Archicad / Dalux / Solibri).');
+  }
+
+  function handleExportDinCutList() {
+    if (!elements.length) return;
+    const title = (offlineSceneName || 'vyroba-vzt').trim();
+    const cut = buildDin18379CutList(elements);
+    const stock = matchCutListToInventory(cut, inventoryItems);
+    const csv = cutListToCsv(cut, stock, title);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'din18379-vyroba-' + title.replace(/[^a-z0-9_-]+/gi, '_') + '.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    setMsg('Vygenerován výrobní nářezový list DIN 18379 + kontrola skladu (' + stock.summary.missingCount + ' položek chybí).');
   }
 
   function handleSend3DToCalculator() {
@@ -987,6 +1019,22 @@ Kolize na stavbě: ${projectCollisions.length} otevřených kolizí.`;
               className="rounded-xl bg-sky-600 hover:bg-sky-500 px-3 py-2 text-xs font-black text-white shadow-lg shadow-sky-600/20"
             >
               Přepočítat v Kalkulačce (DIN + Δp)
+            </button>
+            <button
+              type="button"
+              onClick={handleExportIfcStep}
+              className="rounded-xl border border-indigo-500/60 bg-indigo-950/50 hover:bg-indigo-900/60 px-3 py-2 text-xs font-black text-indigo-200"
+              title="Stáhnout validní IFC4 STEP model (Revit, Archicad, Dalux, Solibri — funguje i offline)"
+            >
+              Exportovat .IFC (IFC4)
+            </button>
+            <button
+              type="button"
+              onClick={handleExportDinCutList}
+              className="rounded-xl border border-amber-500/50 bg-amber-950/40 hover:bg-amber-900/50 px-3 py-2 text-xs font-bold text-amber-200"
+              title="Výrobní nářezový list DIN 18379 (1,5 m / 3 m + P20/P30 + kontrola skladu)"
+            >
+              Nářez DIN 18379 CSV
             </button>
           </div>
         </div>
