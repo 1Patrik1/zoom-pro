@@ -79,6 +79,16 @@ export const plansService = {
     return result.rows[0];
   },
 
+  async updateCalibration(companyId, id, payload) {
+    const result = await plansRepo.updateCalibration(companyId, id, {
+      calibratedWidthM: Number(payload.calibratedWidthM),
+      calibratedDepthM: Number(payload.calibratedDepthM),
+      scaleDenom: payload.scaleDenom != null ? Math.round(Number(payload.scaleDenom)) : null
+    });
+    if (!result.rows.length) throw new HttpError(404, 'Výkres nenalezen');
+    return result.rows[0];
+  },
+
   async archive(companyId, id) {
     const result = await plansRepo.archive(companyId, id);
     if (!result.rows.length) throw new HttpError(404, 'Výkres nenalezen');

@@ -623,12 +623,14 @@ export function convertPlanZonesTo3DElements(zones = [], { widthM = 16, depthM =
     const rad = (dirDeg * Math.PI) / 180;
     const rotationY = Number((-rad).toFixed(4));
 
+    const ductTypeNorm = String(zone.ductType || 'STRAIGHT').toUpperCase();
+    const verticalSpanMm = ductTypeNorm === 'RISER' ? lengthMm : ductHeightMm;
     const mountMm = Number.isFinite(Number(zone.mountHeightMm)) ? Number(zone.mountHeightMm) : Math.round(def.elevationM * 1000);
     const heightRef = String(zone.heightRef || 'UK').toUpperCase();
     const centerMm = heightRef === 'UK'
-      ? mountMm + ductHeightMm / 2
+      ? mountMm + verticalSpanMm / 2
       : heightRef === 'OK'
-        ? mountMm - ductHeightMm / 2
+        ? mountMm - verticalSpanMm / 2
         : mountMm;
     const ukMm = Math.round(centerMm - ductHeightMm / 2);
     const okMm = Math.round(centerMm + ductHeightMm / 2);
@@ -658,6 +660,13 @@ export function convertPlanZonesTo3DElements(zones = [], { widthM = 16, depthM =
       discipline,
       systemType: zone.systemType || 'PRIVOD',
       ductType: zone.ductType || 'STRAIGHT',
+      ...(zone.note && /R\s*osy\s*(\d{2,4})/i.test(zone.note) ? { bendRadiusMm: Number(zone.note.match(/R\s*osy\s*(\d{2,4})/i)[1]) } : {}),
+      ...(() => {
+        const targetDimMatch = zone.note && zone.note.match(/Přechod na\s+(?:Ø(\d{2,4})|(\d{2,4})\s*[x×]\s*(\d{2,4}))/i);
+        if (!targetDimMatch) return {};
+        if (targetDimMatch[1]) return { targetShape: 'ROUND', targetDiameterMm: Number(targetDimMatch[1]) };
+        return { targetShape: 'RECTANGULAR', targetWidthMm: Number(targetDimMatch[2]), targetHeightMm: Number(targetDimMatch[3]) };
+      })(),
       name: `${code} ${zone.label || labelPrefix} (${dimLabel}, UK +${ukMm} mm)`,
       ifcType: def.ifcType,
       shape: isRound ? 'ROUND' : 'RECTANGULAR',
@@ -751,11 +760,12 @@ export async function convertPlanTo3D(plan, markers = [], options = {}) {
 
   const activeZones = Array.isArray(options.zones) ? options.zones : [];
   if (activeZones.length > 0 && (plan.format === 'PDF' || plan.format === 'IMAGE' || plan.format === 'DXF')) {
-    const underlay = (plan.format === 'PDF' || plan.format === 'IMAGE')
-      ? await buildPlanUnderlayTexture(plan, { scaleDenom: opts.scaleDenom })
+    const rawUnderlay = (plan.format === 'PDF' || plan.format === 'IMAGE')
+      ? await buildPlanUnderlayTexture(plan, { scaleDenom: Number(plan.scaleDenom) || opts.scaleDenom })
       : null;
-    const widthM = underlay?.widthM || 16;
-    const depthM = underlay?.depthM || 11;
+    const widthM = Number(plan.calibratedWidthM) > 0 ? Number(plan.calibratedWidthM) : (rawUnderlay?.widthM || 16);
+    const depthM = Number(plan.calibratedDepthM) > 0 ? Number(plan.calibratedDepthM) : (rawUnderlay?.depthM || 11);
+    const underlay = rawUnderlay ? { ...rawUnderlay, widthM, depthM } : null;
     const { elements, structure } = convertPlanZonesTo3DElements(activeZones, {
       widthM,
       depthM,

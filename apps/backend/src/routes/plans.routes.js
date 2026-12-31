@@ -126,4 +126,13 @@ router.post(
   asyncHandler(async (req, res) => res.json(await planZoneAiService.analyzeZone(req.user.companyId, req.params.id, req.body)))
 );
 
+
+router.patch(
+  '/:id/calibration',
+  auth,
+  requireCapability('plans.annotate'),
+  validateRequest({ params: validators.planIdParam, body: validators.planCalibrationUpdate }),
+  asyncHandler(async (req, res) => res.json(await plansService.updateCalibration(req.user.companyId, req.params.id, req.body)))
+);
+
 export default router;

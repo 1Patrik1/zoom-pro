@@ -516,7 +516,7 @@ export const validators = {
   },
   planZoneCreate(body) {
     const SYSTEMS = ['PRIVOD', 'ODVOD', 'VYFUK', 'CERSTVY', 'CIRKULACE', 'JINE'];
-    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER', 'END_CAP', 'DIFFUSER'];
+    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'ELBOW_90_UP', 'ELBOW_90_DOWN', 'ELBOW_45_UP', 'ELBOW_45_DOWN', 'RISER', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER', 'END_CAP', 'DIFFUSER'];
     const SHAPES = ['RECTANGULAR', 'ROUND', 'OVAL'];
     const REFS = ['UK', 'OSA', 'OK'];
     const unitCoord = (v, name) => requiredNumber(v, name) || (Number(v) < 0 || Number(v) > 1 ? `${name} musí být mezi 0 a 1` : null);
@@ -560,7 +560,7 @@ export const validators = {
   },
   planZoneUpdate(body) {
     const SYSTEMS = ['PRIVOD', 'ODVOD', 'VYFUK', 'CERSTVY', 'CIRKULACE', 'JINE'];
-    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER', 'END_CAP', 'DIFFUSER'];
+    const DUCT_TYPES = ['STRAIGHT', 'ELBOW_90', 'ELBOW_45', 'ELBOW_90_UP', 'ELBOW_90_DOWN', 'ELBOW_45_UP', 'ELBOW_45_DOWN', 'RISER', 'TEE', 'REDUCER', 'OFFSET', 'DAMPER', 'SILENCER', 'END_CAP', 'DIFFUSER'];
     const SHAPES = ['RECTANGULAR', 'ROUND', 'OVAL'];
     const REFS = ['UK', 'OSA', 'OK'];
     const optNumRange = (v, name, min, max) => {
@@ -676,6 +676,19 @@ export const validators = {
       body.zoneHeightM !== undefined ? optionalNumber(body.zoneHeightM, 'zoneHeightM') : null,
       body.nextIndex !== undefined ? optionalNumber(body.nextIndex, 'nextIndex') : null,
       body.vectorTexts !== undefined && !Array.isArray(body.vectorTexts) ? 'vectorTexts musí být pole' : null
+    ]);
+  },
+  planCalibrationUpdate(body) {
+    return collect([
+      typeof body.calibratedWidthM !== 'number' || !Number.isFinite(body.calibratedWidthM) || body.calibratedWidthM < 0.5 || body.calibratedWidthM > 500
+        ? 'calibratedWidthM musí být číslo v rozsahu 0.5 až 500 m'
+        : null,
+      typeof body.calibratedDepthM !== 'number' || !Number.isFinite(body.calibratedDepthM) || body.calibratedDepthM < 0.5 || body.calibratedDepthM > 500
+        ? 'calibratedDepthM musí být číslo v rozsahu 0.5 až 500 m'
+        : null,
+      body.scaleDenom !== undefined && body.scaleDenom !== null
+        ? (typeof body.scaleDenom !== 'number' || !Number.isFinite(body.scaleDenom) || body.scaleDenom < 1 || body.scaleDenom > 2000 ? 'scaleDenom musí být v rozsahu 1 až 2000' : null)
+        : null
     ]);
   }
 };

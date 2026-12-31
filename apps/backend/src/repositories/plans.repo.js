@@ -1,5 +1,15 @@
 import { query } from '../config/db.js';
 
+let calibrationColumnsReady = null;
+async function ensureCalibrationColumns() {
+  if (!calibrationColumnsReady) {
+    calibrationColumnsReady = query(
+      'ALTER TABLE "ProjectPlan" ADD COLUMN IF NOT EXISTS "calibratedWidthM" DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS "calibratedDepthM" DOUBLE PRECISION, ADD COLUMN IF NOT EXISTS "scaleDenom" INTEGER'
+    ).catch(() => { calibrationColumnsReady = null; });
+  }
+  await calibrationColumnsReady;
+}
+
 export const plansRepo = {
   list(companyId, { projectId = '', discipline = '', status = '' } = {}) {
     const clauses = ['"companyId" = $1'];
@@ -53,6 +63,14 @@ export const plansRepo = {
         payload.uploadedBy,
         payload.note || null
       ]
+    );
+  },
+
+  async updateCalibration(companyId, id, { calibratedWidthM, calibratedDepthM, scaleDenom = null }) {
+    await ensureCalibrationColumns();
+    return query(
+      'UPDATE "ProjectPlan" SET "calibratedWidthM" = $3, "calibratedDepthM" = $4, "scaleDenom" = COALESCE($5, "scaleDenom"), "updatedAt" = NOW() WHERE "companyId" = $1 AND id = $2 RETURNING *',
+      [companyId, id, calibratedWidthM, calibratedDepthM, scaleDenom]
     );
   },
 

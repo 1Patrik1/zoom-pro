@@ -6,7 +6,17 @@ import { DISCIPLINE_LABELS, FORMAT_LABELS, PLAN_DISCIPLINES } from './planFormat
 import { fileToDataUrl } from './fileToDataUrl.js';
 import { extractVztSpecsFromPlanZone } from './planZoneExtractor.js';
 import { buildPlanZoneBom, bomToCsv, DUCT_TYPE_LABELS, SYSTEM_LABELS } from './planZoneBom.js';
+import { buildZonesFromPolyline, computeCalibrationFromPoints, snapOrthoPoint } from './planPolylineRoute.js';
 import { planZonesToRouteElements, sendElementsToCalculator } from '../vzt/vztBridge.js';
+
+const EXTRA_DUCT_LABELS = {
+  ...DUCT_TYPE_LABELS,
+  RISER: 'Stoupačka / Svod (svislé)',
+  ELBOW_90_UP: 'Koleno 90° nahoru ↑',
+  ELBOW_90_DOWN: 'Koleno 90° dolů ↓',
+  ELBOW_45_UP: 'Koleno 45° nahoru ↗',
+  ELBOW_45_DOWN: 'Koleno 45° dolů ↘'
+};
 
 function makeEmptyZoneForm(nextIndex = 1, coords = null) {
   return {
@@ -78,7 +88,8 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   const [zones, setZones] = useState([]);
   const [busy, setBusy] = useState(false);
 
-  const [toolMode, setToolMode] = useState('zone');
+  // Nástroje: 'polyline' | 'calibrate' | 'zone' | 'marker'
+  const [toolMode, setToolMode] = useState('polyline');
   const [draftPointA, setDraftPointA] = useState(null);
   const [zoneForm, setZoneForm] = useState(null);
   const [savingZone, setSavingZone] = useState(false);
@@ -87,6 +98,26 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   const [planScaleDenom, setPlanScaleDenom] = useState(100);
   const [extractingZone, setExtractingZone] = useState(false);
   const [lastExtractInfo, setLastExtractInfo] = useState(null);
+
+  // Polyline trasa (P1 -> P2 -> P3...)
+  const [polylineNodes, setPolylineNodes] = useState([]);
+  const [polyOrtho, setPolyOrtho] = useState(true);
+  const [polyConfig, setPolyConfig] = useState({
+    systemType: 'PRIVOD',
+    shape: 'RECTANGULAR',
+    widthMm: 500,
+    heightMm: 300,
+    diameterMm: 250,
+    mountHeightMm: 2800,
+    ceilingHeightMm: 3400,
+    insulationMm: 0
+  });
+  const [savingPolyline, setSavingPolyline] = useState(false);
+
+  // 2D Kalibrace měřítka A-B (ukládá se do DB výkresu a sdílí s 3D podkladem)
+  const [calibDraft, setCalibDraft] = useState({ a: null, b: null });
+  const [calibRealM, setCalibRealM] = useState('5');
+  const [savingCalib, setSavingCalib] = useState(false);
 
   async function loadPlans() {
     setLoading(true);
@@ -115,15 +146,29 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   const selectedPlan = useMemo(() => plans.find((item) => item.id === selectedId) || null, [plans, selectedId]);
   const bom = useMemo(() => buildPlanZoneBom(zones), [zones]);
 
+  // Efektivní rozměry výkresu v metrech (uložená DB kalibrace má vždy přednost)
+  const planWidthM = useMemo(() => {
+    if (selectedPlan?.calibratedWidthM > 0) return Number(selectedPlan.calibratedWidthM);
+    return Number((18 * ((Number(planScaleDenom) || 100) / 100)).toFixed(2));
+  }, [selectedPlan?.calibratedWidthM, planScaleDenom]);
+
+  const planDepthM = useMemo(() => {
+    if (selectedPlan?.calibratedDepthM > 0) return Number(selectedPlan.calibratedDepthM);
+    return Number((planWidthM * 0.707).toFixed(2));
+  }, [selectedPlan?.calibratedDepthM, planWidthM]);
+
   useEffect(() => {
     setPageNumber(1);
     setPageCount(1);
     setMarkers([]);
     setZones([]);
     setDraftPointA(null);
+    setPolylineNodes([]);
+    setCalibDraft({ a: null, b: null });
     setZoneForm(null);
     setLastExtractInfo(null);
     if (!selectedPlan) return;
+    if (selectedPlan.scaleDenom) setPlanScaleDenom(Number(selectedPlan.scaleDenom));
     api.get(`plans/${selectedPlan.id}/markers`, token)
       .then((result) => setMarkers(Array.isArray(result) ? result : []))
       .catch(() => setMarkers([]));
@@ -202,7 +247,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
   function handleSendZonesToCalculator() {
     if (!zones.length) return;
     sendElementsToCalculator(planZonesToRouteElements(zones), {
-      source: 'Výkresy (2D zóny)',
+      source: 'Výkresy (2D zóny / Polyline)',
       title: selectedPlan?.title || 'Označené zóny výkresu',
       flowM3h: 2500
     });
@@ -221,13 +266,107 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
     URL.revokeObjectURL(url);
   }
 
-  async function handleCanvasClick({ positionX, positionY, pageNumber: clickPage }) {
+  async function handleSaveCalibration() {
+    if (!selectedPlan || !calibDraft.a || !calibDraft.b) return;
+    const realM = Number(String(calibRealM).replace(',', '.'));
+    const aspect = planDepthM / Math.max(0.5, planWidthM);
+    const cal = computeCalibrationFromPoints(calibDraft.a, calibDraft.b, realM, aspect);
+    if (!cal) {
+      setError('Zadejte platnou reálnou vzdálenost v metrech a označte 2 odlišné body A–B.');
+      return;
+    }
+    setSavingCalib(true);
+    setError('');
+    try {
+      const updated = await api.patch(`plans/${selectedPlan.id}/calibration`, token, {
+        calibratedWidthM: cal.calibratedWidthM,
+        calibratedDepthM: cal.calibratedDepthM,
+        scaleDenom: Number(planScaleDenom) || 100
+      });
+      setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setCalibDraft({ a: null, b: null });
+      setToolMode('polyline');
+      setMessage(`Měřítko uloženo do DB (${cal.calibratedWidthM} × ${cal.calibratedDepthM} m) — sdíleno s 2D Polyline, BOM i 3D podkladem.`);
+    } catch (err) {
+      setError(`Chyba ukládání kalibrace: ${err?.message || err}`);
+    } finally {
+      setSavingCalib(false);
+    }
+  }
+
+  async function handleFinishPolyline() {
+    if (!selectedPlan || polylineNodes.length < 2) return;
+    setSavingPolyline(true);
+    setError('');
+    try {
+      const built = buildZonesFromPolyline(polylineNodes, {
+        widthM: planWidthM,
+        depthM: planDepthM,
+        pageNumber,
+        discipline: ['VZT', 'VODA', 'TOPENI', 'ELEKTRO'].includes(selectedPlan.discipline) ? selectedPlan.discipline : 'VZT',
+        systemType: polyConfig.systemType,
+        insulationMm: Number(polyConfig.insulationMm) || 0,
+        ceilingHeightMm: Number(polyConfig.ceilingHeightMm) || 3400,
+        nextIndex: zones.length + 1
+      });
+      const createdList = [];
+      for (const item of built) {
+        const saved = await api.post(`plans/${selectedPlan.id}/zones`, token, item);
+        createdList.push(saved);
+      }
+      setZones((prev) => [...prev, ...createdList]);
+      setPolylineNodes([]);
+      setMessage(`Trasa z Polyline uložena (${createdList.length} položek: rovné úseky + automatická kolena/stoupačky/přechody). Klikněte „Převést zóny do 3D“.`);
+    } catch (err) {
+      setError(`Chyba uložení Polyline trasy: ${err?.message || err}`);
+    } finally {
+      setSavingPolyline(false);
+    }
+  }
+
+  async function handleCanvasClick({ positionX, positionY, pageNumber: clickPage, shiftKey }) {
     if (!selectedPlan) return;
 
+    // 1) Režim 2D Kalibrace měřítka A-B
+    if (toolMode === 'calibrate') {
+      if (!calibDraft.a || (calibDraft.a && calibDraft.b)) {
+        setCalibDraft({ a: { x: positionX, y: positionY }, b: null });
+        setMessage('Bod A kalibrace označen. Klikněte bod B na druhém konci známé kóty.');
+      } else {
+        setCalibDraft((prev) => ({ ...prev, b: { x: positionX, y: positionY } }));
+        setMessage('Body A–B označeny. Zadejte reálnou vzdálenost v metrech a klikněte „Uložit měřítko do DB“.');
+      }
+      return;
+    }
+
+    // 2) Režim Polyline trasy (P1 -> P2 -> P3...)
+    if (toolMode === 'polyline') {
+      const prevPt = polylineNodes[polylineNodes.length - 1] || null;
+      const snapped = snapOrthoPoint(prevPt, { x: positionX, y: positionY }, {
+        widthM: planWidthM,
+        depthM: planDepthM,
+        enabled: polyOrtho || Boolean(shiftKey)
+      });
+      const node = {
+        x: snapped.x,
+        y: snapped.y,
+        pageNumber: clickPage,
+        shape: polyConfig.shape,
+        widthMm: Number(polyConfig.widthMm) || 500,
+        heightMm: Number(polyConfig.heightMm) || 300,
+        diameterMm: Number(polyConfig.diameterMm) || 250,
+        mountHeightMm: Number(polyConfig.mountHeightMm) || 2800
+      };
+      setPolylineNodes((prev) => [...prev, node]);
+      setMessage(`Bod P${polylineNodes.length + 1} přidán (UK +${node.mountHeightMm} mm). Pro stoupačku změňte výšku UK před dalším bodem.`);
+      return;
+    }
+
+    // 3) Režim obdélníkové zóny + AI Vision výpis
     if (toolMode === 'zone') {
       if (!draftPointA) {
         setDraftPointA({ positionX, positionY, pageNumber: clickPage });
-        setMessage('Bod A označen. Klikněte druhý roh (bod B) — spustí se přesný výpis (kulaté, hranaté, redukce, tvarovky, délky).');
+        setMessage('Bod A označen. Klikněte druhý roh (bod B) — spustí se výpis.');
         return;
       }
       const coords = {
@@ -263,9 +402,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
           }
           setZones((prev) => [...prev, ...createdList]);
           setZoneForm(null);
-          setMessage(
-            `Výpis (${extracted.method}): přidáno ${createdList.length} položek (potrubí + tvarovky/redukce). Výpis materiálu a 3D jsou připraveny.`
-          );
+          setMessage(`Výpis (${extracted.method}): přidáno ${createdList.length} položek.`);
         } else if (extracted.items.length > 0) {
           const first = extracted.items[0];
           setZoneForm({
@@ -279,7 +416,6 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
             distWallBackMm: first.distWallBackMm ?? '',
             distWallFrontMm: first.distWallFrontMm ?? ''
           });
-          setMessage(`Výpis (${extracted.method}) předvyplněn — zkontrolujte a uložte.`);
         }
       } catch (err) {
         setError(`Automatický výpis zóny selhal: ${err?.message || err}`);
@@ -290,6 +426,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
       return;
     }
 
+    // 4) Režim značky (!)
     const text = window.prompt('Text značky na výkresu:');
     if (!text) return;
     try {
@@ -375,7 +512,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
       } else {
         const created = await api.post(`plans/${selectedPlan.id}/zones`, token, payload);
         setZones((prev) => [...prev, created]);
-        setMessage(`Pozice ${created.code} uložena a připravena pro 3D převod.`);
+        setMessage(`Pozice ${created.code} uložena.`);
       }
       setZoneForm(null);
     } catch (err) {
@@ -436,7 +573,10 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-black text-white">{plan.title}</p>
-                      <p className="text-[11px] text-slate-500">{DISCIPLINE_LABELS[plan.discipline] || plan.discipline} • {FORMAT_LABELS[plan.format] || plan.format} • v{plan.version}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {DISCIPLINE_LABELS[plan.discipline] || plan.discipline} • {FORMAT_LABELS[plan.format] || plan.format} • v{plan.version}
+                        {plan.calibratedWidthM ? ` • ${Number(plan.calibratedWidthM).toFixed(1)}×${Number(plan.calibratedDepthM).toFixed(1)} m` : ''}
+                      </p>
                     </div>
                     <button
                       type="button"
@@ -465,7 +605,10 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                   <h3 className="text-xl font-black text-white">{selectedPlan.title}</h3>
                   <p className="text-xs text-slate-500">
                     {DISCIPLINE_LABELS[selectedPlan.discipline] || selectedPlan.discipline} • {FORMAT_LABELS[selectedPlan.format] || selectedPlan.format} • verze {selectedPlan.version}
-                    {selectedPlan.fileName ? ` • ${selectedPlan.fileName}` : ''}
+                    {' • '}
+                    <span className={selectedPlan.calibratedWidthM ? 'text-emerald-400 font-bold' : 'text-amber-300'}>
+                      {selectedPlan.calibratedWidthM ? `Kalibrováno (DB): ${planWidthM} × ${planDepthM} m` : `Odhad 1:${planScaleDenom} (${planWidthM} × ${planDepthM} m)`}
+                    </span>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -494,79 +637,145 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                 </div>
               </div>
 
-              {/* Přepínač nástroje + měřítko + AI Vision */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs">
+              {/* Lišta nástrojů: Polyline trasa | Kalibrace měřítka | Zóna + AI | Značka */}
+              <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950 p-3 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => { setToolMode('zone'); setDraftPointA(null); }}
-                    className={`rounded-xl px-3 py-1.5 font-bold transition ${toolMode === 'zone' ? 'bg-amber-500 text-slate-950' : 'border border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+                    onClick={() => { setToolMode('polyline'); setDraftPointA(null); setCalibDraft({ a: null, b: null }); }}
+                    className={`rounded-xl px-3 py-1.5 font-black transition ${toolMode === 'polyline' ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700 text-slate-300 hover:bg-slate-800'}`}
                   >
-                    Označit zónu + Výpis (A → B)
+                    Trasa (Polyline P1→P2→P3)
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setToolMode('marker'); setDraftPointA(null); }}
+                    onClick={() => { setToolMode('calibrate'); setDraftPointA(null); setPolylineNodes([]); }}
+                    className={`rounded-xl px-3 py-1.5 font-bold transition ${toolMode === 'calibrate' ? 'bg-amber-500 text-slate-950' : 'border border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+                  >
+                    Kalibrace měřítka (A–B)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setToolMode('zone'); setPolylineNodes([]); setCalibDraft({ a: null, b: null }); }}
+                    className={`rounded-xl px-3 py-1.5 font-bold transition ${toolMode === 'zone' ? 'bg-sky-600 text-white' : 'border border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+                  >
+                    Zóna + AI Výpis (A→B)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setToolMode('marker'); setDraftPointA(null); setPolylineNodes([]); }}
                     className={`rounded-xl px-3 py-1.5 font-bold transition ${toolMode === 'marker' ? 'bg-rose-600 text-white' : 'border border-slate-700 text-slate-300 hover:bg-slate-800'}`}
                   >
                     Značka (!)
                   </button>
-                  {toolMode === 'zone' && (
-                    <>
-                      <label className="flex items-center gap-1.5 rounded-xl border border-sky-700/50 bg-sky-950/30 px-2.5 py-1.5 text-[11px] font-bold text-sky-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={useAiVision}
-                          onChange={(e) => setUseAiVision(e.target.checked)}
-                          className="accent-sky-500"
-                        />
-                        AI Vision (kulaté/hranaté + tvarovky)
+                  <label className="ml-auto flex items-center gap-1 text-[11px] text-slate-300">
+                    <span>Měřítko:</span>
+                    <select
+                      value={planScaleDenom}
+                      onChange={(e) => setPlanScaleDenom(Number(e.target.value))}
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-white"
+                    >
+                      <option value={25}>1:25</option>
+                      <option value={50}>1:50</option>
+                      <option value={100}>1:100</option>
+                      <option value={150}>1:150</option>
+                      <option value={200}>1:200</option>
+                    </select>
+                  </label>
+                </div>
+
+                {/* Parametry pro Polyline trasu */}
+                {toolMode === 'polyline' && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
+                    <select value={polyConfig.systemType} onChange={(e) => setPolyConfig({ ...polyConfig, systemType: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-white">
+                      {Object.entries(SYSTEM_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                    <select value={polyConfig.shape} onChange={(e) => setPolyConfig({ ...polyConfig, shape: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-white">
+                      <option value="RECTANGULAR">Hranaté</option>
+                      <option value="ROUND">SPIRO (Ø)</option>
+                    </select>
+                    {polyConfig.shape === 'ROUND' ? (
+                      <label className="flex items-center gap-1 text-slate-400">
+                        Ø <input type="number" step="10" min="63" value={polyConfig.diameterMm} onChange={(e) => setPolyConfig({ ...polyConfig, diameterMm: Number(e.target.value) })} className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 font-mono text-white" />
                       </label>
-                      <label className="flex items-center gap-1.5 rounded-xl border border-emerald-700/50 bg-emerald-950/30 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={autoSaveZone}
-                          onChange={(e) => setAutoSaveZone(e.target.checked)}
-                          className="accent-emerald-500"
-                        />
-                        Auto-uložit
-                      </label>
-                      <label className="flex items-center gap-1 text-[11px] text-slate-300">
-                        <span>Měřítko:</span>
-                        <select
-                          value={planScaleDenom}
-                          onChange={(e) => setPlanScaleDenom(Number(e.target.value))}
-                          className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-white"
-                        >
-                          <option value={25}>1:25</option>
-                          <option value={50}>1:50</option>
-                          <option value={100}>1:100</option>
-                          <option value={150}>1:150</option>
-                          <option value={200}>1:200</option>
-                        </select>
-                      </label>
-                    </>
-                  )}
-                  {extractingZone && (
-                    <span className="rounded-xl bg-sky-600/20 border border-sky-500/40 px-2.5 py-1 text-[11px] font-bold text-sky-300 animate-pulse">
-                      Analyzuji zónu…
+                    ) : (
+                      <>
+                        <label className="flex items-center gap-1 text-slate-400">
+                          A <input type="number" step="50" min="80" value={polyConfig.widthMm} onChange={(e) => setPolyConfig({ ...polyConfig, widthMm: Number(e.target.value) })} className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 font-mono text-white" />
+                        </label>
+                        <label className="flex items-center gap-1 text-slate-400">
+                          B <input type="number" step="50" min="80" value={polyConfig.heightMm} onChange={(e) => setPolyConfig({ ...polyConfig, heightMm: Number(e.target.value) })} className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-1 font-mono text-white" />
+                        </label>
+                      </>
+                    )}
+                    <label className="flex items-center gap-1 text-emerald-300 font-bold" title="Změnou UK mezi body automaticky vložíte svislou stoupačku / svod">
+                      UK+ <input type="number" step="100" value={polyConfig.mountHeightMm} onChange={(e) => setPolyConfig({ ...polyConfig, mountHeightMm: Number(e.target.value) })} className="w-20 rounded border border-emerald-700/60 bg-slate-900 px-1.5 py-1 font-mono text-white" /> mm
+                    </label>
+                    <label className="flex items-center gap-1 text-slate-300 cursor-pointer">
+                      <input type="checkbox" checked={polyOrtho} onChange={(e) => setPolyOrtho(e.target.checked)} className="accent-cyan-500" />
+                      Ortho 0°/45°/90°
+                    </label>
+                    {polylineNodes.length > 0 && (
+                      <div className="ml-auto flex items-center gap-1.5">
+                        <span className="font-mono text-cyan-300">Uzly: {polylineNodes.length}</span>
+                        <button type="button" onClick={() => setPolylineNodes((prev) => prev.slice(0, -1))} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800">Zpět bod</button>
+                        <button type="button" onClick={() => setPolylineNodes([])} className="rounded-lg border border-rose-800/60 px-2 py-1 text-rose-300 hover:bg-rose-950/40">Zrušit</button>
+                        {polylineNodes.length >= 2 && (
+                          <button
+                            type="button"
+                            disabled={savingPolyline}
+                            onClick={handleFinishPolyline}
+                            className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 font-black text-white disabled:opacity-50"
+                          >
+                            {savingPolyline ? 'Ukládám…' : 'Dokončit a uložit trasu'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Panel 2D Kalibrace A-B */}
+                {toolMode === 'calibrate' && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
+                    <span className="text-amber-300 font-bold">
+                      {!calibDraft.a ? '1) Klikněte bod A na známé kótě výkresu.' : !calibDraft.b ? '2) Klikněte bod B na druhém konci kóty.' : '3) Zadejte reálnou délku a uložte do DB:'}
                     </span>
-                  )}
-                  {draftPointA && (
+                    <label className="flex items-center gap-1 text-slate-300">
+                      Délka A–B (m):
+                      <input type="number" step="0.1" min="0.1" value={calibRealM} onChange={(e) => setCalibRealM(e.target.value)} className="w-20 rounded border border-amber-500/60 bg-slate-900 px-2 py-1 font-mono text-white" />
+                    </label>
                     <button
                       type="button"
-                      onClick={() => setDraftPointA(null)}
-                      className="rounded-xl border border-amber-500/40 px-2.5 py-1 text-amber-300 hover:bg-amber-950/40"
+                      disabled={!calibDraft.a || !calibDraft.b || savingCalib}
+                      onClick={handleSaveCalibration}
+                      className="rounded-lg bg-amber-500 hover:bg-amber-400 px-3 py-1 font-black text-slate-950 disabled:opacity-40"
                     >
-                      Zrušit bod A
+                      {savingCalib ? 'Ukládám…' : 'Uložit měřítko do DB'}
                     </button>
-                  )}
-                </div>
-                <span className="text-[11px] text-slate-400">
-                  {toolMode === 'zone'
-                    ? (draftPointA ? 'Klikněte bod B (druhý roh zóny).' : 'Přibližte oblast a klikněte A → B pro automatický výpis materiálu.')
-                    : 'Klikněte do výkresu pro vložení značky.'}
-                </span>
+                    {(calibDraft.a || calibDraft.b) && (
+                      <button type="button" onClick={() => setCalibDraft({ a: null, b: null })} className="rounded-lg border border-slate-700 px-2 py-1 text-slate-300">Reset A–B</button>
+                    )}
+                  </div>
+                )}
+
+                {/* Parametry pro Zónu + AI Vision */}
+                {toolMode === 'zone' && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
+                    <label className="flex items-center gap-1.5 rounded-xl border border-sky-700/50 bg-sky-950/30 px-2.5 py-1 text-[11px] font-bold text-sky-300 cursor-pointer">
+                      <input type="checkbox" checked={useAiVision} onChange={(e) => setUseAiVision(e.target.checked)} className="accent-sky-500" />
+                      AI Vision (kulaté/hranaté + tvarovky)
+                    </label>
+                    <label className="flex items-center gap-1.5 rounded-xl border border-emerald-700/50 bg-emerald-950/30 px-2.5 py-1 text-[11px] font-bold text-emerald-300 cursor-pointer">
+                      <input type="checkbox" checked={autoSaveZone} onChange={(e) => setAutoSaveZone(e.target.checked)} className="accent-emerald-500" />
+                      Auto-uložit
+                    </label>
+                    {extractingZone && <span className="rounded-xl bg-sky-600/20 border border-sky-500/40 px-2.5 py-1 text-[11px] font-bold text-sky-300 animate-pulse">Analyzuji zónu…</span>}
+                    {draftPointA && (
+                      <button type="button" onClick={() => setDraftPointA(null)} className="rounded-xl border border-amber-500/40 px-2.5 py-1 text-amber-300">Zrušit bod A</button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {selectedPlan.format === 'PDF' && pageCount > 1 && (
@@ -583,6 +792,10 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                 zones={zones}
                 selectedZoneId={zoneForm?.id || ''}
                 draftPointA={draftPointA}
+                polylineNodes={polylineNodes}
+                calibDraft={calibDraft}
+                planWidthM={planWidthM}
+                planDepthM={planDepthM}
                 onZoneSelect={handleSelectExistingZone}
                 pageNumber={pageNumber}
                 onPageCountChange={setPageCount}
@@ -591,31 +804,20 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
 
               {lastExtractInfo && (
                 <div className="rounded-2xl border border-sky-800/60 bg-slate-950/90 px-3 py-2 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <div>
-                      <span className="font-black text-sky-400">Auto-výpis ({lastExtractInfo.method}):</span>{' '}
-                      {lastExtractInfo.summary || `Detekováno ${lastExtractInfo.detectedCount} položek.`}
-                    </div>
-                    {lastExtractInfo.rawTexts.length > 0 && (
-                      <div className="text-[11px] text-slate-400">
-                        Vektorové texty: <span className="font-mono text-slate-300">{lastExtractInfo.rawTexts.slice(0, 12).join(' • ')}</span>
-                      </div>
-                    )}
+                  <div>
+                    <span className="font-black text-sky-400">Auto-výpis ({lastExtractInfo.method}):</span>{' '}
+                    {lastExtractInfo.summary || `Detekováno ${lastExtractInfo.detectedCount} položek.`}
                   </div>
                   <button type="button" onClick={() => setLastExtractInfo(null)} className="text-[11px] text-slate-400 hover:text-white">✕</button>
                 </div>
               )}
 
-              {/* Formulář ruční úpravy / doplnění pozice */}
               {zoneForm && (
                 <form onSubmit={handleSaveZone} className="space-y-4 rounded-2xl border border-sky-700/60 bg-slate-950 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                    <div>
-                      <h4 className="text-sm font-black uppercase tracking-wide text-sky-400">
-                        {zoneForm.id ? `Úprava položky (${zoneForm.code})` : 'Nová položka VZT výpisu'}
-                      </h4>
-                      <p className="text-[11px] text-slate-400">Rozměry a kóty v mm — přímo propojeno s výpisem materiálu i 3D modelem.</p>
-                    </div>
+                    <h4 className="text-sm font-black uppercase tracking-wide text-sky-400">
+                      {zoneForm.id ? `Úprava položky (${zoneForm.code})` : 'Nová položka VZT výpisu'}
+                    </h4>
                     <button type="button" onClick={() => setZoneForm(null)} className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300">Zavřít</button>
                   </div>
 
@@ -640,7 +842,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                     <label className="space-y-1 text-xs">
                       <span className="text-slate-400">Typ prvku / tvarovky</span>
                       <select value={zoneForm.ductType} onChange={(e) => setZoneForm({ ...zoneForm, ductType: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white">
-                        {Object.entries(DUCT_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        {Object.entries(EXTRA_DUCT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                       </select>
                     </label>
                     <label className="space-y-1 text-xs">
@@ -703,25 +905,6 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                     </label>
                   </div>
 
-                  <div className="grid gap-3 md:grid-cols-4">
-                    <label className="space-y-1 text-xs">
-                      <span className="text-slate-400">Od levé stěny (mm)</span>
-                      <input type="number" min="0" placeholder="nepovinné" value={zoneForm.distWallLeftMm} onChange={(e) => setZoneForm({ ...zoneForm, distWallLeftMm: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                    </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="text-slate-400">Od pravé stěny (mm)</span>
-                      <input type="number" min="0" placeholder="nepovinné" value={zoneForm.distWallRightMm} onChange={(e) => setZoneForm({ ...zoneForm, distWallRightMm: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                    </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="text-slate-400">Od zadní stěny (mm)</span>
-                      <input type="number" min="0" placeholder="nepovinné" value={zoneForm.distWallBackMm} onChange={(e) => setZoneForm({ ...zoneForm, distWallBackMm: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                    </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="text-slate-400">Od přední stěny (mm)</span>
-                      <input type="number" min="0" placeholder="nepovinné" value={zoneForm.distWallFrontMm} onChange={(e) => setZoneForm({ ...zoneForm, distWallFrontMm: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                    </label>
-                  </div>
-
                   {preview && (
                     <div className={`flex flex-wrap gap-4 rounded-xl border px-3 py-2 text-xs ${preview.collisionCeiling ? 'border-rose-700 bg-rose-950/40 text-rose-200' : 'border-slate-800 bg-slate-900 text-slate-300'}`}>
                       <span><strong>UK:</strong> +{preview.uk} mm</span>
@@ -734,7 +917,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                   )}
 
                   <input
-                    placeholder="Poznámka (např. Přechod na Ø250, průraz, kotvení...)"
+                    placeholder="Poznámka (např. Přechod na Ø250, R osy 300 mm...)"
                     value={zoneForm.note}
                     onChange={(e) => setZoneForm({ ...zoneForm, note: e.target.value })}
                     className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
@@ -749,7 +932,6 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                 </form>
               )}
 
-              {/* Tabulka detailních označených pozic */}
               {zones.length > 0 && (
                 <div className="space-y-4">
                   <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950 p-4">
@@ -758,26 +940,14 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                         Označené VZT pozice ({zones.length})
                       </p>
                       <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={handleExportBomCsv}
-                          className="rounded-xl border border-emerald-700/60 bg-emerald-950/40 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-900/50"
-                        >
+                        <button type="button" onClick={handleExportBomCsv} className="rounded-xl border border-emerald-700/60 bg-emerald-950/40 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-900/50">
                           Export výpisu (CSV / Excel)
                         </button>
-                        <button
-                          type="button"
-                          onClick={handleSendZonesToCalculator}
-                          className="rounded-xl border border-amber-600/60 bg-amber-950/40 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-900/50"
-                        >
+                        <button type="button" onClick={handleSendZonesToCalculator} className="rounded-xl border border-amber-600/60 bg-amber-950/40 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-900/50">
                           Přepočítat v Kalkulačce (DIN + Δp)
                         </button>
                         {selectedPlan.format !== 'DWG' && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenIn3D(true)}
-                            className="rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-black text-white hover:bg-sky-500"
-                          >
+                          <button type="button" onClick={() => handleOpenIn3D(true)} className="rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-black text-white hover:bg-sky-500">
                             Převést vše do 3D
                           </button>
                         )}
@@ -791,19 +961,12 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                             <th className="py-2 pr-3">Typ / Průřez</th>
                             <th className="py-2 pr-3">Rozměr & Délka</th>
                             <th className="py-2 pr-3">Výška / Strop</th>
-                            <th className="py-2 pr-3">Odstupy (mm)</th>
                             <th className="py-2 text-right">Akce</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-800/70">
                           {zones.map((z) => {
                             const dim = z.shape === 'ROUND' ? `Ø${z.diameterMm}` : `${z.widthMm}×${z.heightMm}`;
-                            const walls = [
-                              z.distWallLeftMm != null ? `L:${z.distWallLeftMm}` : null,
-                              z.distWallRightMm != null ? `P:${z.distWallRightMm}` : null,
-                              z.distWallBackMm != null ? `Z:${z.distWallBackMm}` : null,
-                              z.distWallFrontMm != null ? `Př:${z.distWallFrontMm}` : null
-                            ].filter(Boolean).join(' • ') || '—';
                             return (
                               <tr key={z.id} className="hover:bg-slate-900/60">
                                 <td className="py-2 pr-3 font-bold text-white">
@@ -811,20 +974,18 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                                   <div className="text-[11px] font-normal text-slate-400">{z.label}</div>
                                 </td>
                                 <td className="py-2 pr-3">
-                                  <span className="font-semibold text-slate-200">{DUCT_TYPE_LABELS[z.ductType] || z.ductType}</span>
+                                  <span className="font-semibold text-slate-200">{EXTRA_DUCT_LABELS[z.ductType] || z.ductType}</span>
                                   <div className="text-[11px] text-slate-400">
                                     {z.shape === 'ROUND' ? 'Kruhové (SPIRO)' : 'Hranaté'} • {SYSTEM_LABELS[z.systemType] || z.systemType}
                                   </div>
                                 </td>
                                 <td className="py-2 pr-3 font-mono text-sky-300">
                                   {dim} • L={z.lengthMm} mm
-                                  {z.insulationMm > 0 ? <div className="text-[11px] text-slate-400">izol. {z.insulationMm} mm</div> : null}
                                 </td>
                                 <td className="py-2 pr-3 font-mono">
                                   {z.heightRef || 'UK'} +{z.mountHeightMm} mm
                                   <div className="text-[11px] text-slate-400">strop {z.ceilingHeightMm} mm</div>
                                 </td>
-                                <td className="py-2 pr-3 font-mono text-[11px]">{walls}</td>
                                 <td className="py-2 text-right whitespace-nowrap space-x-1">
                                   {selectedPlan.format !== 'DWG' && (
                                     <button type="button" onClick={() => handleOpenIn3D(true, [z.id])} className="rounded-lg bg-sky-700 px-2 py-1 text-[11px] font-bold text-white hover:bg-sky-600">3D</button>
@@ -840,75 +1001,15 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                     </div>
                   </div>
 
-                  {/* Souhrnný realizační VÝPIS MATERIÁLU (BOM) */}
+                  {/* Souhrnný BOM */}
                   <div className="space-y-3 rounded-2xl border border-emerald-800/50 bg-slate-950 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-black uppercase tracking-widest text-emerald-400">
-                        Souhrnný výpis materiálu (BOM) — kulaté, hranaté, redukce, tvarovky & délky
-                      </p>
+                      <p className="text-xs font-black uppercase tracking-widest text-emerald-400">Souhrnný výpis materiálu (BOM)</p>
                       <div className="flex flex-wrap gap-3 text-xs font-mono text-slate-300">
                         <span>Hranaté: <strong className="text-white">{bom.totals.rectLengthM} m</strong></span>
                         <span>SPIRO: <strong className="text-white">{bom.totals.roundLengthM} m</strong></span>
                         <span>Tvarovky: <strong className="text-amber-300">{bom.totals.fittingCount} ks</strong></span>
                         <span>Plech: <strong className="text-sky-300">{bom.totals.areaM2} m² (~{bom.totals.weightKg} kg)</strong></span>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 lg:grid-cols-2">
-                      {/* Hranaté + Kruhové rovné potrubí */}
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
-                        <p className="text-[11px] font-black uppercase text-sky-400">Rovné potrubí (potřebné délky)</p>
-                        {!bom.rectPipes.length && !bom.roundPipes.length && (
-                          <p className="text-xs text-slate-500">Zatím žádné rovné úseky.</p>
-                        )}
-                        {bom.rectPipes.map((r, i) => (
-                          <div key={`r-${i}`} className="flex items-center justify-between text-xs border-b border-slate-800/70 pb-1">
-                            <span>
-                              <strong className="text-white">Hranaté {r.dimText}</strong>{' '}
-                              <span className="text-slate-400">({SYSTEM_LABELS[r.systemType] || r.systemType})</span>
-                            </span>
-                            <span className="font-mono text-sky-300">
-                              {r.lengthM} m ({r.pieces1500} ks á 1,5 m • {r.areaM2} m²)
-                            </span>
-                          </div>
-                        ))}
-                        {bom.roundPipes.map((r, i) => (
-                          <div key={`q-${i}`} className="flex items-center justify-between text-xs border-b border-slate-800/70 pb-1">
-                            <span>
-                              <strong className="text-emerald-300">SPIRO {r.dimText}</strong>{' '}
-                              <span className="text-slate-400">({SYSTEM_LABELS[r.systemType] || r.systemType})</span>
-                            </span>
-                            <span className="font-mono text-emerald-300">
-                              {r.lengthM} m ({r.rods3000} tyčí á 3 m • {r.couplers} spojek)
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Tvarovky, redukce & montážní materiál */}
-                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
-                        <p className="text-[11px] font-black uppercase text-amber-400">Tvarovky, redukce & montážní materiál</p>
-                        {bom.fittings.length > 0 ? (
-                          bom.fittings.map((f, i) => (
-                            <div key={`f-${i}`} className="flex items-center justify-between text-xs border-b border-slate-800/70 pb-1">
-                              <span>
-                                <strong className="text-amber-300">{f.ductTypeLabel}</strong>{' '}
-                                <span className="text-white">{f.dimText}</span>{' '}
-                                <span className="text-slate-400">({SYSTEM_LABELS[f.systemType] || f.systemType})</span>
-                              </span>
-                              <span className="font-mono text-amber-200">{f.qty} ks ({f.areaM2} m²)</span>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="text-xs text-slate-500">Zatím žádné tvarovky / redukce.</p>
-                        )}
-                        <div className="pt-1 text-[11px] text-slate-300 flex flex-wrap gap-3">
-                          <span>Závěsy: <strong>{bom.totals.hangers} ks</strong></span>
-                          <span>Závit. tyč: <strong>{bom.totals.threadedRodM} m</strong></span>
-                          {bom.totals.flangeJoints > 0 && <span>Příruby: <strong>{bom.totals.flangeJoints} ks</strong></span>}
-                          {bom.totals.spiroCouplers > 0 && <span>SPIRO spojky: <strong>{bom.totals.spiroCouplers} ks</strong></span>}
-                          {bom.totals.insulationM2 > 0 && <span>Izolace: <strong>{bom.totals.insulationM2} m²</strong></span>}
-                        </div>
                       </div>
                     </div>
                   </div>
@@ -920,8 +1021,7 @@ export function PlanViewerPage({ db, token, onNavigateTab = () => {} }) {
                   <p className="text-xs font-black uppercase tracking-widest text-rose-400">Značky ({markers.length})</p>
                   {markers.map((marker) => (
                     <div key={marker.id} className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-300">
-                      {marker.text}
-                      {marker.pageNumber > 1 ? ` (strana ${marker.pageNumber})` : ''}
+                      {marker.text}{marker.pageNumber > 1 ? ` (strana ${marker.pageNumber})` : ''}
                     </div>
                   ))}
                 </div>
